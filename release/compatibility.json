@@ -6,8 +6,8 @@
   "version": "1.23.0",
   "surveyRenderer": {
     "package": "@magicfeedback/native",
-    "version": "2.2.47",
-    "cdnVersion": "2.2.47"
+    "version": "2.2.48",
+    "cdnVersion": "2.2.48"
   },
   "hosts": {
     "buildTarget": "es2020",
