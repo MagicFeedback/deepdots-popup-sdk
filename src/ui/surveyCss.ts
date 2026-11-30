@@ -9,4 +9,5 @@ export const SURVEY_CSS_LOADERS: Record<string, () => Promise<{ default: string 
   '2.2.39': () => import('../assets/survey-css/2.2.39.css'),
   '2.2.44': () => import('../assets/survey-css/2.2.44.css'),
   '2.2.47': () => import('../assets/survey-css/2.2.47.css'),
+  '2.2.48': () => import('../assets/survey-css/2.2.48.css'),
 };
