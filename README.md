@@ -547,6 +547,8 @@ The SDK emits:
 - `survey_completed`
 - `survey_error`
 
+With analytics configured (`init({ analytics })`) and tracking on, `popup_shown` and `survey_completed` are also sent to analytics as `deepdots_survey_shown` and `deepdots_survey_completed` (`survey_id`, `popup_id`), so App Analytics can compute survey participation (completed / shown). They are sent only when the popup is really painted (not when another popup is already open).
+
 Payload:
 
 ```ts

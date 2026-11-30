@@ -29,7 +29,9 @@ const cmp = (a, b) => {
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
   return 0;
 };
-const range = (list) => (list.length === 0 ? 'none' : list.length === 1 ? list[0] : `${list[0]}–${list[list.length - 1]}`);
+// Every version, not first and last: the supported list has gaps, and a range read as if
+// every version in between worked.
+const list = (versions) => (versions.length === 0 ? 'none' : versions.join(', '));
 
 /** The supported list and the bundled version, read from the source of the SDK. */
 export function codeFacts(source) {
@@ -46,7 +48,7 @@ export function compatLine({ supported, bundled, registry }) {
     .map((v) => v.version)
     .sort(cmp);
   return {
-    line: `${LINE_PREFIX} ${range(sdks)} (survey frontend ${range(frontends)}); bundled: ${bundled}.`,
+    line: `${LINE_PREFIX} ${list(sdks)} (survey frontend ${list(frontends)}); bundled: ${bundled}.`,
     frontends,
   };
 }

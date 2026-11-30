@@ -14,11 +14,15 @@ import type { PopupRenderer } from '../platform/renderer';
 import type { ReactNativeErrorUtils } from '../analytics/crash-reporter';
 import type { BackgroundTaskRunner } from '../analytics/background-task';
 
-/** Forma mínima de `react-native-mmkv` (instancia MMKV). */
+/**
+ * Forma mínima de `react-native-mmkv` (instancia MMKV). v2/v3 borran con `delete()`; v4 (la que
+ * instala Expo 58, `createMMKV()`) lo renombró a `remove()` y ya no tiene `delete()`.
+ */
 export interface MmkvLike {
   getString(key: string): string | undefined | null;
   set(key: string, value: string): void;
-  delete(key: string): void;
+  delete?(key: string): unknown;
+  remove?(key: string): unknown;
 }
 
 /** Forma mínima de `react-native-device-info`. */
@@ -54,7 +58,10 @@ export function mmkvStorage(mmkv: MmkvLike): KeyValueStorage {
   return {
     getItem: (k) => mmkv.getString(k) ?? null,
     setItem: (k, v) => mmkv.set(k, v),
-    removeItem: (k) => mmkv.delete(k),
+    removeItem: (k) => {
+      if (typeof mmkv.remove === 'function') mmkv.remove(k);
+      else if (typeof mmkv.delete === 'function') mmkv.delete(k);
+    },
   };
 }
 

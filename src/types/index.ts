@@ -68,7 +68,12 @@ export interface DeepdotsInitParams {
     trackingEnabled?: boolean;
     /** Host app version (for analytics device info / Technology #11). */
     appVersion?: string;
-    /** Injectable persistent storage (RN: adapter over AsyncStorage). If missing, uses localStorage/in-memory. */
+    /**
+     * Injectable persistent storage. It must be synchronous and write to disk at once (RN: MMKV,
+     * e.g. `mmkvStorage(mmkv)`): a fatal JS crash is saved here and sent on the next launch, and a
+     * write-behind adapter over AsyncStorage loses it when the process dies. If missing, uses
+     * localStorage, or memory in React Native (fatal crashes and the user id are then lost).
+     */
     storage?: KeyValueStorage;
     /** Platform used in the analytics envelope. Default is 'web'; in RN pass 'android'/'ios'. */
     platform?: 'web' | 'android' | 'ios';
