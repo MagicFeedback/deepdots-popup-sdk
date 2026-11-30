@@ -1917,6 +1917,16 @@ export class DeepdotsPopups {
             });
         }
 
+        if (type === 'popup_shown' || type === 'survey_completed') {
+            // A analítica para la tasa de participación (contestados / mostrados) desde el mismo
+            // canal: el SHOWED/COMPLETED de la API de popups no llega a App Analytics (DD-633).
+            const popupId = (data?.popupId as string | undefined) || this.surveyToPopupId.get(surveyId);
+            this.track(type === 'popup_shown' ? 'deepdots_survey_shown' : 'deepdots_survey_completed', {
+                survey_id: surveyId,
+                ...(popupId ? { popup_id: popupId } : {}),
+            });
+        }
+
         const isPartialClick = type === 'popup_clicked' && data?.action === 'partial';
         if (isPartialClick) {
             this.markSurveyProgress(surveyId, 'PARTIAL');

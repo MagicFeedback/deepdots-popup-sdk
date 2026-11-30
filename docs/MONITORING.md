@@ -159,7 +159,8 @@ customer already sends:
 
 - Web: with analytics configured (`init({ analytics })`) and tracking on, the SDK sends
   `deepdots_survey_error` (`survey_id`, `popup_id`, `reason`, `message`) when a survey page cannot
-  be sent, and hosts can listen to `survey_error`.
+  be sent, and hosts can listen to `survey_error`. It also sends `deepdots_survey_shown` and
+  `deepdots_survey_completed` (`survey_id`, `popup_id`) for participation (DD-633).
 - Hosts can turn on `debug` to see the SDK's own logs in their console.
 
 Proposed next step (needs a decision): an `init` option that sends only SDK error events
