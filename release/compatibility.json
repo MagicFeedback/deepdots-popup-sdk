@@ -3,11 +3,11 @@
   "schemaVersion": 1,
   "package": "@magicfeedback/popup-sdk",
   "platform": "web",
-  "version": "1.23.0",
+  "version": "1.23.1",
   "surveyRenderer": {
     "package": "@magicfeedback/native",
-    "version": "2.2.47",
-    "cdnVersion": "2.2.47"
+    "version": "2.2.48",
+    "cdnVersion": "2.2.48"
   },
   "hosts": {
     "buildTarget": "es2020",

@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Playwright 1.64.1 (from 1.60.0), which supports Ubuntu 26.04.** The cause of the failure above: Playwright learned Ubuntu 26.04 in 1.61, so 1.60 could not install Chromium there. Same version as MagicSurvey's monitors, which already pass on 26.04. The visual regression image moves to `mcr.microsoft.com/playwright:v1.64.1-noble`. With this the `ubuntu-24.04` pin is no longer needed to make the monitor work; it stays so that a runner image change never lands unannounced. Dev dependency only, no SDK change.
 
+## [1.23.1] — 2026-11-30
+
+Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
+
+### Changed
+- **No API calls from crawlers and automated browsers (DD-574).** When the page runs in a bot (isbot: bingbot, Googlebot, Baidu, PetalBot...) or in a browser driven by automation (`navigator.webdriver`: Playwright, Selenium, Puppeteer), `init()` makes no API call: no popups request, no contact, no analytics, no geolocation lookup. On bd.dk crawlers ran the SDK with a new anonymous user on every page, so each one became a CRM contact and used up the popup's daily viewer quota before real visitors came. New `allowAutomatedBrowsers: true` keeps the old behaviour for your own end-to-end tests. Web only (React Native has no `navigator.userAgent`). The API filters bots too, so this is an extra defence.
+  - **Dev and test hosts are not blocked**, same rule as the API: on `localhost`, `127.x`, `::1`, `*.localhost`, `*.test`, `*.local`, `*.internal`, `*.example`, `app.deepdots.com` and `app-dev.deepdots.com` an automated browser keeps calling the API, so end-to-end suites there (yours on `*.test`, ours on app-dev) keep getting popups without any change. On any other host, e2e that drives a real browser against a production-like domain needs `allowAutomatedBrowsers: true`, or it gets no popups and no error.
+  - In-app webviews (Android `; wv)`, Capacitor, Electron, Facebook in-app) are not treated as bots.
+- **`@magicfeedback/native` 2.2.48** (from 2.2.47), in the web bundle and as the default CDN version of the React Native WebView; also assignable (`SUPPORTED_SURVEY_SDK_VERSIONS`, `src/assets/survey-css/2.2.48.css`). The AI follow-up question now carries the survey language, and matrix questions show translated rows (DD-495). Prod survey frontend 3.12.2 is built with 2.2.48, so its popups now use their assigned version instead of falling back to the bundled one. No CSS change: the 2.2.48 sheet equals 2.2.47's (re-vendored from the release commit 80deec2).
+
 ## [1.23.0] — 2026-11-26
 
 Survey SDK supported: 2.2.38–2.2.47 (survey frontend 3.4.1–3.6.0); bundled: 2.2.47.
