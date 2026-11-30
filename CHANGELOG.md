@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.46 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 1.23.1 line is corrected; older entries keep the line they were released with. Tooling only, no change in the SDK.
+
 ## [1.23.1] — 2026-11-30
 
-Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
 
 ### Changed
 - **No API calls from crawlers and automated browsers (DD-574).** When the page runs in a bot (isbot: bingbot, Googlebot, Baidu, PetalBot...) or in a browser driven by automation (`navigator.webdriver`: Playwright, Selenium, Puppeteer), `init()` makes no API call: no popups request, no contact, no analytics, no geolocation lookup. On bd.dk crawlers ran the SDK with a new anonymous user on every page, so each one became a CRM contact and used up the popup's daily viewer quota before real visitors came. New `allowAutomatedBrowsers: true` keeps the old behaviour for your own end-to-end tests. Web only (React Native has no `navigator.userAgent`). The API filters bots too, so this is an extra defence.
