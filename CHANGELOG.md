@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.24.0] — 2026-11-30
+
 ### Added
 - **Survey shown and completed go to analytics (DD-633).** With `init({ analytics })` and tracking on, a popup that is really painted sends `deepdots_survey_shown` and a finished survey sends `deepdots_survey_completed`, both with `survey_id` and `popup_id`. Until now they only went as SHOWED/COMPLETED to the popups API, which App Analytics does not read, so survey participation (completed / shown) could not be computed. Web and React Native. Not sent with tracking off (the SHOWED/COMPLETED post to the popups API is unchanged and does not depend on tracking).
 
