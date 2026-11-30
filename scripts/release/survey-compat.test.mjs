@@ -27,26 +27,27 @@ describe('survey-compat', () => {
   it('la linea: SDKs soportados, versiones de survey stable/candidate con esos SDKs, empaquetada', () => {
     const { line, frontends } = compatLine({ supported: ['2.2.39', '2.2.38'], bundled: '2.2.39', registry });
     expect(frontends).toEqual(['3.4.0', '3.4.1']);
-    expect(line).toBe('Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.0–3.4.1); bundled: 2.2.39.');
+    expect(line).toBe('Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.0, 3.4.1); bundled: 2.2.39.');
   });
 
-  it('una sola version o ninguna', () => {
+  it('una, varias con huecos o ninguna', () => {
     expect(compatLine({ supported: ['2.2.39'], bundled: '2.2.39', registry }).line).toBe('Survey SDK supported: 2.2.39 (survey frontend 3.4.1); bundled: 2.2.39.');
+    expect(compatLine({ supported: ['2.2.39', '2.2.38', '2.2.44'], bundled: '2.2.44', registry }).line).toBe('Survey SDK supported: 2.2.38, 2.2.39, 2.2.44 (survey frontend 3.4.0, 3.4.1); bundled: 2.2.44.');
     expect(compatLine({ supported: ['2.2.40'], bundled: '2.2.40', registry }).line).toBe('Survey SDK supported: 2.2.40 (survey frontend none); bundled: 2.2.40.');
   });
 
   it('la seccion tiene que llevar la linea; lo que siga a la linea es libre', () => {
-    const expected = 'Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1); bundled: 2.2.39.';
+    const expected = 'Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.1); bundled: 2.2.39.';
     expect(compatLineErrors(`${expected} Compatibility table: docs…\n\n### Added`, expected)).toEqual([]);
     expect(compatLineErrors('### Added\n- x', expected)[0]).toMatch(/Falta la linea/);
     expect(compatLineErrors('Survey SDK supported: 2.2.38 (survey frontend 3.3.0); bundled: 2.2.39.', expected)[0]).toMatch(/no coincide/);
   });
 
   it('release gate: linea correcta pasa, desactualizada bloquea con la esperada', async () => {
-    const entryBody = 'Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.0–3.4.1); bundled: 2.2.39.\n\n### Added';
+    const entryBody = 'Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.0, 3.4.1); bundled: 2.2.39.\n\n### Added';
     expect((await checkSurveyCompat({ source, entryBody, fetchImpl: ok(registry), env: {} })).errors).toEqual([]);
     const stale = await checkSurveyCompat({ source, entryBody: 'Survey SDK supported: 2.2.38 (survey frontend 3.3.0); bundled: 2.2.39.', fetchImpl: ok(registry), env: {} });
-    expect(stale.errors[0]).toMatch(/deberia empezar por "Survey SDK supported: 2.2.38–2.2.39 \(survey frontend 3.4.0–3.4.1\)/);
+    expect(stale.errors[0]).toMatch(/deberia empezar por "Survey SDK supported: 2.2.38, 2.2.39 \(survey frontend 3.4.0, 3.4.1\)/);
   });
 
   it('registro caido: bloquea, salvo SURVEY_COMPAT_OFFLINE=1 (aviso)', async () => {
