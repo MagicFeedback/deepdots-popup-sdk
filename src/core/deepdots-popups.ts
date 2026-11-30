@@ -1,4 +1,5 @@
 import { currentHostname, isDevOrTestHost, isLocalDevHost } from './local-dev-host';
+import { resolveAppKey } from '../config/app-key';
 import { normalizeAppearance, type Appearance } from '../ui/appearance';
 import {
     DeepdotsConfig,
@@ -277,6 +278,9 @@ export class DeepdotsPopups {
             this.log('SDK already initialized');
             return;
         }
+
+        // DD-592: `key` (la clave de la app) rellena apiKey y analytics si el host no los pasa.
+        config = resolveAppKey(config);
 
         // React Native (la entrada `index.native` registró la plataforma): sin `platform`
         // explícito, el de `Platform.OS`. Antes un host RN que no lo pasaba salía como 'web'.
