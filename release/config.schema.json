@@ -54,7 +54,7 @@
         },
         "storage": {
           "$ref": "#/definitions/KeyValueStorage",
-          "description": "Injectable persistent storage (RN: adapter over AsyncStorage). If missing, uses localStorage/in-memory."
+          "description": "Injectable persistent storage. It must be synchronous and write to disk at once (RN: MMKV, e.g. `mmkvStorage(mmkv)`): a fatal JS crash is saved here and sent on the next launch, and a write-behind adapter over AsyncStorage loses it when the process dies. If missing, uses localStorage, or memory in React Native (fatal crashes and the user id are then lost)."
         },
         "platform": {
           "type": "string",

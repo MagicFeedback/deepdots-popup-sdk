@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Survey shown and completed go to analytics (DD-633).** With `init({ analytics })` and tracking on, a popup that is really painted sends `deepdots_survey_shown` and a finished survey sends `deepdots_survey_completed`, both with `survey_id` and `popup_id`. Until now they only went as SHOWED/COMPLETED to the popups API, which App Analytics does not read, so survey participation (completed / shown) could not be computed. Web and React Native. Not sent with tracking off (the SHOWED/COMPLETED post to the popups API is unchanged and does not depend on tracking).
 
+### Fixed
+- **React Native with `react-native-mmkv` v4 (DD-60).** MMKV v4 (what `npx expo install` adds on Expo 58) renamed `delete()` to `remove()`. `mmkvStorage` only called `delete()`, so every `removeItem` threw: the crash queue was never cleared after it was sent, and the same fatal crash came back on every launch (one test crash showed up 3 times in two sessions), and the pending analytics batch was never cleared either. `mmkvStorage` now uses `remove()` when it exists and falls back to `delete()` for v2/v3. Checked on a Release build (Expo 58, RN 0.88, iOS simulator). Found while checking MOM's crash capture; MOM's own data shows their storage is not affected.
+- **`storage` doc:** it must be synchronous and persistent (MMKV). A write-behind AsyncStorage adapter loses fatal crashes, which are saved there and sent on the next launch.
+
 ### Changed
 - **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.46 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 1.23.1 line is corrected; older entries keep the line they were released with. Tooling only, no change in the SDK.
 

@@ -31,6 +31,36 @@ describe('mmkvStorage', () => {
   });
 });
 
+describe('mmkvStorage con react-native-mmkv v4 (remove, sin delete)', () => {
+  function fakeMmkvV4() {
+    const m = new Map<string, string>();
+    return {
+      getString: (k: string) => m.get(k),
+      set: (k: string, v: string) => void m.set(k, v),
+      remove: (k: string) => m.delete(k),
+    };
+  }
+
+  it('borra con remove() y no lanza', () => {
+    const s = mmkvStorage(fakeMmkvV4());
+    s.setItem('k', 'v');
+    expect(() => s.removeItem('k')).not.toThrow();
+    expect(s.getItem('k')).toBeNull();
+  });
+
+  it('un crash ya reenviado no se reenvía en el arranque siguiente', () => {
+    const mmkv = fakeMmkvV4();
+    mmkv.set('deepdots.crash.queue', JSON.stringify([{
+      crashedAt: 1, crashType: 'Error', message: 'boom', stack: '', fatal: true, handled: false,
+      severity: 'fatal', sessionId: null,
+    }]));
+    const first = new DeepdotsPopups();
+    first.setRenderer(new NoopPopupRenderer());
+    setupReactNative(first, { debug: false }, { mmkv, errorUtils: null });
+    expect(mmkv.getString('deepdots.crash.queue')).toBeUndefined();
+  });
+});
+
 describe('collectRnDevice', () => {
   it('mapea react-native-device-info al DeviceInfo del SDK', () => {
     expect(collectRnDevice(fakeDeviceInfo)).toEqual({
