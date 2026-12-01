@@ -42,7 +42,7 @@ npm i /Users/sarias/develop/deepdots-popup-sdk/magicfeedback-popup-sdk-1.1.0.tgz
 npm i react-native-webview react-native-mmkv react-native-device-info --legacy-peer-deps
 cd ios && pod install && cd ..      # solo iOS
 ```
-> Si `react-native-mmkv` falla con tu versión de RN, omítelo: el SDK degrada a memoria (solo se pierde la persistencia del `user_id`); el resto funciona.
+> Si `react-native-mmkv` falla con tu versión de RN, omítelo y quita su `import` y la prop `mmkv` de `App.tsx`: el SDK degrada a memoria (solo se pierde la persistencia del `user_id`); el resto funciona.
 
 ## 3. Copiar el `App.tsx`
 

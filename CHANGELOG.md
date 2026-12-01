@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`DeepdotsProvider` crashed React Native Release builds at startup (DD-656).** The Provider loaded `react-native-mmkv` and `react-native-device-info` with `require(name)`. Metro only knows modules by numeric id, so that call fails at runtime and Metro reports it as fatal even inside try/catch: on Expo 58 / RN 0.88 Release the app died with `Requiring unknown module "react-native-mmkv"`. Even when it did not crash, the Provider never got MMKV or device info under Metro, and MMKV v4 has no `new MMKV()`, so storage fell back to memory. Now the host passes them as props: `<DeepdotsProvider config={...} mmkv={MMKVModule} deviceInfo={DeviceInfo}>`. `mmkv` takes the module (v2/v3 `new MMKV()`, v4 `createMMKV()`) or an instance; `backgroundTask` is a prop too. Without the props the Provider keeps working with in-memory storage. New exports `resolveMmkv` / `resolveDeviceInfo`. Hosts that use `setupReactNative` (like MOM) are not affected.
+
 ## [1.24.1] — 2026-12-01
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
