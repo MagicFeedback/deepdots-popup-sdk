@@ -428,10 +428,18 @@ export class DeepdotsPopups {
         this.geoWanted = this.geoEnabled && !!analyticsKeys;
         this.resolveGeo();
         // Fase 2: navegación → eventos page_view por el canal de analytics.
-        this.navObserver = new NavigationObserver();
-        this.navObserver.onVisit((v) =>
-            this.track('deepdots_page_view', { screen: v.screen, path: v.path, duration_seconds: v.durationSeconds })
-        );
+        // The page_view is written when the screen is left, but belongs to the mini-service
+        // active when it was entered: the host may enter or leave one just before `setScreen`
+        // (Expo Router runs the screen's effects first), DD-674.
+        this.navObserver = new NavigationObserver({
+            miniService: () => this.analytics?.getMiniService() ?? null,
+        });
+        this.navObserver.onVisit((v) => {
+            if (!this.tracking?.isTrackingEnabled()) return;
+            const params = { screen: v.screen, path: v.path, duration_seconds: v.durationSeconds };
+            this.analytics?.track('deepdots_page_view', params, { miniService: v.miniService ?? null });
+            this.log('analytics · track:', 'deepdots_page_view', params);
+        });
         this.navObserver.install();
         // Engagement time (#8): cuenta tiempo activo en primer plano.
         // No arranca aquí: lo hace `openSession`, y solo con la pestaña visible.
