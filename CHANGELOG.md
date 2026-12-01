@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Playwright 1.64.1 (from 1.60.0), which supports Ubuntu 26.04.** The cause of the failure above: Playwright learned Ubuntu 26.04 in 1.61, so 1.60 could not install Chromium there. Same version as MagicSurvey's monitors, which already pass on 26.04. The visual regression image moves to `mcr.microsoft.com/playwright:v1.64.1-noble`. With this the `ubuntu-24.04` pin is no longer needed to make the monitor work; it stays so that a runner image change never lands unannounced. Dev dependency only, no SDK change.
 
+## [1.24.1] — 2026-12-01
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Fixed
+
+- `page_view` is tagged with the mini-service that was active when its screen was **entered**, not when it is written (on leaving). With Expo Router the host calls `enterMiniService`/`exitMiniService` before `setScreen`, so the screen before a mini-service got its tag and the service's own last screen lost it (DD-674). A mini-service entered partway through a screen is counted from the next screen.
+
 ## [1.24.0] — 2026-11-30
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.

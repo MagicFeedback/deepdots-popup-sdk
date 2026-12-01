@@ -21,6 +21,12 @@ export interface ScreenVisit {
   entry: number;
   exit: number;
   durationSeconds: number;
+  /**
+   * The mini-service active when the screen was ENTERED (null if none). The visit is only
+   * written when the screen is left, and by then the host may already have entered or left
+   * a mini-service, so the tag at that moment is the wrong one (DD-674).
+   */
+  miniService?: string | null;
 }
 
 /**
@@ -63,6 +69,8 @@ export function normalizeScreen(href: string): string {
 
 export interface NavigationObserverOptions {
   now?: () => number;
+  /** The active mini-service, read when a screen is entered and carried on its visit. */
+  miniService?: () => string | null;
 }
 
 export class NavigationObserver {
@@ -71,11 +79,14 @@ export class NavigationObserver {
   private currentScreen: string | null = null;
   private currentPath: string | null = null;
   private entryAt = 0;
+  private entryMiniService: string | null = null;
+  private miniServiceAt: (() => string | null) | null = null;
   private installed = false;
   private domHandlers: Array<() => void> = [];
 
   constructor(options: NavigationObserverOptions = {}) {
     this.now = options.now ?? (() => Date.now());
+    this.miniServiceAt = options.miniService ?? null;
   }
 
   onVisit(listener: VisitListener): void {
@@ -87,6 +98,7 @@ export class NavigationObserver {
     this.currentScreen = normalizeScreen(href);
     this.currentPath = screenPath(href);
     this.entryAt = this.now();
+    this.entryMiniService = this.readMiniService();
   }
 
   /** Navega a una pantalla nueva: cierra la anterior (emite visita) y abre la nueva. */
@@ -100,6 +112,16 @@ export class NavigationObserver {
     this.currentScreen = normalizeScreen(href);
     this.currentPath = nextPath;
     this.entryAt = this.now();
+    this.entryMiniService = this.readMiniService();
+  }
+
+  private readMiniService(): string | null {
+    if (!this.miniServiceAt) return null;
+    try {
+      return this.miniServiceAt() ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** Cierra la pantalla actual emitiendo su visita (p. ej. al cerrar la app/pestaña). */
@@ -157,6 +179,7 @@ export class NavigationObserver {
       entry: this.entryAt,
       exit,
       durationSeconds: this.secondsSinceEntry(exit),
+      ...(this.miniServiceAt ? { miniService: this.entryMiniService } : {}),
     };
     this.listeners.forEach((l) => {
       try {
