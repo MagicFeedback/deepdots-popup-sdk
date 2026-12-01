@@ -53,6 +53,58 @@ export interface ReactNativeSetupDeps {
   backgroundTask?: BackgroundTaskRunner | null;
 }
 
+/**
+ * Lo que el host puede pasar como `mmkv` al `DeepdotsProvider` (DD-656): una instancia ya creada
+ * o el propio módulo (`import * as MMKVModule from 'react-native-mmkv'`). Con el módulo, el SDK
+ * crea su instancia `deepdots-sdk`: `createMMKV()` en v4 (Expo 58) y `new MMKV()` en v2/v3.
+ */
+export type MmkvInput =
+  | MmkvLike
+  | {
+      createMMKV?: (config?: { id: string }) => MmkvLike;
+      MMKV?: new (config?: { id: string }) => MmkvLike;
+    };
+
+export const DEEPDOTS_MMKV_ID = 'deepdots-sdk';
+
+/**
+ * Convierte lo que pasa el host en una instancia MMKV usable, o `null` (storage en memoria).
+ * Nunca lanza: si el módulo nativo no está enlazado, crear la instancia falla y se degrada.
+ */
+export function resolveMmkv(input: unknown, id: string = DEEPDOTS_MMKV_ID): MmkvLike | null {
+  if (!input || typeof input !== 'object') return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const x = input as any;
+  if (typeof x.getString === 'function' && typeof x.set === 'function') return x as MmkvLike;
+  const mod = x.default && typeof x.default === 'object' && !x.createMMKV && !x.MMKV ? x.default : x;
+  try {
+    if (typeof mod.createMMKV === 'function') return mod.createMMKV({ id });
+    if (typeof mod.MMKV === 'function') return new mod.MMKV({ id });
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Acepta `import DeviceInfo from 'react-native-device-info'` (el objeto) o el módulo entero
+ * (`import * as`, con `default`). Devuelve `null` si no parece device-info.
+ */
+export function resolveDeviceInfo(input: unknown): DeviceInfoLike | null {
+  if (!input || typeof input !== 'object') return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const x = input as any;
+  const looksLike = (o: unknown) =>
+    !!o && typeof o === 'object' &&
+    ['isTablet', 'getSystemVersion', 'getDeviceId', 'getVersion'].some(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (k) => typeof (o as any)[k] === 'function',
+    );
+  if (looksLike(x)) return x as DeviceInfoLike;
+  if (looksLike(x.default)) return x.default as DeviceInfoLike;
+  return null;
+}
+
 /** Adaptador KeyValueStorage (síncrono) sobre una instancia de MMKV. */
 export function mmkvStorage(mmkv: MmkvLike): KeyValueStorage {
   return {

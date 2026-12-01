@@ -6,6 +6,8 @@
  */
 import React, { useState } from 'react';
 import { SafeAreaView, ScrollView, Text, View, Button, StyleSheet } from 'react-native';
+import * as MMKV from 'react-native-mmkv';
+import DeviceInfo from 'react-native-device-info';
 import { DeepdotsProvider, useDeepdots } from '@magicfeedback/popup-sdk/react-native';
 
 // ⚠️ Pon tu publicKey real y, para el survey, un surveyId/productId válidos del proyecto.
@@ -67,7 +69,7 @@ function Demo() {
 
 export default function App() {
   return (
-    <DeepdotsProvider config={CONFIG}>
+    <DeepdotsProvider config={CONFIG} mmkv={MMKV} deviceInfo={DeviceInfo}>
       <SafeAreaView style={{ flex: 1 }}>
         <Demo />
       </SafeAreaView>

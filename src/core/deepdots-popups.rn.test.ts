@@ -63,6 +63,34 @@ describe('DeepdotsPopups — inyección RN', () => {
     expect(pv.map((e) => e.params?.screen)).toContain('/home');
   });
 
+  it('page_view lleva el mini-service activo al ENTRAR en la pantalla, no al salir (DD-674)', () => {
+    popups.init({ apiKey: 'k', platform: 'ios' });
+    const tags = () =>
+      Object.fromEntries(
+        popups
+          .previewAnalytics()
+          .events.filter((e) => e.name === 'deepdots_page_view')
+          .map((e) => [e.params?.screen, e.params?.mini_service ?? null]),
+      );
+
+    // Orden de Expo Router: la pantalla entra/sale del mini-service antes del setScreen.
+    popups.setScreen('/home');
+    popups.enterMiniService('News', 'carousel');
+    popups.setScreen('/news-detail');
+    popups.exitMiniService('News');
+    popups.setScreen('/task');
+    expect(tags()).toEqual({ '/home': null, '/news-detail': 'News' });
+
+    // Orden inverso (enter antes de setScreen y exit después): también correcto.
+    popups.enterMiniService('Jobs', 'menu');
+    popups.setScreen('/jobs');
+    popups.setScreen('/jobs-detail');
+    popups.exitMiniService('Jobs');
+    popups.setScreen('/home');
+    // /task se entró antes de Jobs: sin tag (un servicio que empieza a mitad de pantalla cuenta desde la siguiente).
+    expect(tags()).toMatchObject({ '/task': null, '/jobs': 'Jobs', '/jobs-detail': 'Jobs' });
+  });
+
   it('onBackground() cierra el mini-service y hace flush del lote (dry-run)', () => {
     popups.init({ apiKey: 'k', platform: 'android', debug: true });
     popups.onForeground();

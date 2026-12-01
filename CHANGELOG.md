@@ -9,7 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Popup answered after login left no impression (DD-714).** `setUserId()` (and `init()` with another `userId`) now fetches the popups again with the new id. The backend creates the user's popup sessions on that GET; without it, SHOWED / PARTIAL / COMPLETED of a user who logged in after `init()` got 406 "Popup session not found", so the Admin showed no impressions and the server cooldown never started. Triggers fired while the GET is in flight are kept and replayed, a late response of the previous fetch is ignored, and a failed refetch keeps the definitions already loaded. Auto-launch listeners already set up are not mounted twice. Same change as the native SDK.
-- **Playwright 1.64.1 (from 1.60.0), which supports Ubuntu 26.04.** The cause of the failure above: Playwright learned Ubuntu 26.04 in 1.61, so 1.60 could not install Chromium there. Same version as MagicSurvey's monitors, which already pass on 26.04. The visual regression image moves to `mcr.microsoft.com/playwright:v1.64.1-noble`. With this the `ubuntu-24.04` pin is no longer needed to make the monitor work; it stays so that a runner image change never lands unannounced. Dev dependency only, no SDK change.
+- **`DeepdotsProvider` crashed React Native Release builds at startup (DD-656).** The Provider loaded `react-native-mmkv` and `react-native-device-info` with `require(name)`. Metro only knows modules by numeric id, so that call fails at runtime and Metro reports it as fatal even inside try/catch: on Expo 58 / RN 0.88 Release the app died with `Requiring unknown module "react-native-mmkv"`. Even when it did not crash, the Provider never got MMKV or device info under Metro, and MMKV v4 has no `new MMKV()`, so storage fell back to memory. Now the host passes them as props: `<DeepdotsProvider config={...} mmkv={MMKVModule} deviceInfo={DeviceInfo}>`. `mmkv` takes the module (v2/v3 `new MMKV()`, v4 `createMMKV()`) or an instance; `backgroundTask` is a prop too. Without the props the Provider keeps working with in-memory storage. New exports `resolveMmkv` / `resolveDeviceInfo`. Hosts that use `setupReactNative` (like MOM) are not affected.
+
+## [1.24.1] — 2026-12-01
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Fixed
+
+- `page_view` is tagged with the mini-service that was active when its screen was **entered**, not when it is written (on leaving). With Expo Router the host calls `enterMiniService`/`exitMiniService` before `setScreen`, so the screen before a mini-service got its tag and the service's own last screen lost it (DD-674). A mini-service entered partway through a screen is counted from the next screen.
 
 ## [1.24.0] — 2026-11-30
 
