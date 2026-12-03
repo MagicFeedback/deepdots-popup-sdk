@@ -172,6 +172,10 @@ export class DeepdotsPopups {
     private awaitingPopups = false;
     private pendingTriggers: PendingTrigger[] = [];
     private pendingAutoLaunch = false;
+    /** El auto-launch ya montó sus listeners (no se pueden desmontar). */
+    private triggersStarted = false;
+    /** Generación de la carga de popups en vuelo: una respuesta de otra se descarta (DD-714). */
+    private popupsGeneration = 0;
 
     // Estado que alimenta las reglas de redisplay. Copia de trabajo en memoria; la fuente
     // duradera es el storage (`popup-state-store`), rehidratada en `init()` — sin eso, una
@@ -472,9 +476,30 @@ export class DeepdotsPopups {
 
         // Los popups SIEMPRE se reciben de la API (no se definen en init). Sin apiKey no hay
         // GET que esperar, así que tampoco se guardan disparos.
-        this.awaitingPopups = Boolean(this.config.apiKey && this.baseUrl);
+        this.loadPopups();
+    }
+
+    /**
+     * Baja las definiciones (`GET /sdk/{apiKey}/popups` con el userId de AHORA) y las carga. Lo
+     * llaman `init()` y `setUserId()` (DD-714): el GET es el que crea en el backend las sesiones
+     * del contact, y sin ellas el SHOWED / PARTIAL / COMPLETED del usuario recién identificado
+     * daba 406 "Popup session not found" y no se guardaba ninguna impresión. Mientras está en
+     * vuelo los disparos se guardan; la respuesta de una carga anterior se descarta.
+     */
+    private loadPopups(): void {
+        // Sin apiKey no hay GET que esperar, así que tampoco se guardan disparos.
+        this.awaitingPopups = Boolean(this.config?.apiKey && this.baseUrl);
+        const generation = ++this.popupsGeneration;
         this.fetchPopupsFromServer().then((defs) => {
-            if (!defs) this.dropPendingTriggers();
+            if (generation !== this.popupsGeneration) {
+                this.debug('Stale popups response ignored');
+                return;
+            }
+            if (!defs) {
+                this.dropPendingTriggers();
+                // Recarga fallida tras setUserId: se quedan las definiciones que ya había.
+                if (this.popupsLoaded) return;
+            }
             this.popupDefinitions = this.validatePopupDefinitions(defs ?? []);
             this.popupsLoaded = true;
             this.log('Popups loaded from API', this.popupDefinitions);
@@ -482,9 +507,13 @@ export class DeepdotsPopups {
             // apertura (en navegador, el chunk de renderPopup). Un host sin popups no descarga
             // nada.
             if (this.popupDefinitions.length) this.renderer.preload?.();
-            this.configureTriggersFromDefinitions();
+            // Los listeners de time/scroll/exit/click no se pueden quitar: tras un setUserId con
+            // el auto-launch ya en marcha no se vuelven a montar (se duplicarían). Los que
+            // apuntan a un popup que ya no está en la lista no muestran nada.
+            if (!this.triggersStarted) this.configureTriggersFromDefinitions();
             this.processDeferredExitQueue();
             if (this.pendingAutoLaunch) {
+                this.pendingAutoLaunch = false;
                 this.startTriggers();
             }
             this.replayPendingTriggers();
@@ -838,6 +867,9 @@ export class DeepdotsPopups {
             this.tracking.getUserId(),
         );
         this.openSession('user_change', previous);
+        // DD-714: las sesiones de popup del backend son por contact; sin este GET con el id
+        // nuevo, los eventos del popup del usuario recién identificado daban 406.
+        this.loadPopups();
     }
 
     /**
@@ -1210,6 +1242,8 @@ export class DeepdotsPopups {
 
     /** Inicia los triggers configurados */
     private startTriggers(): void {
+        if (this.triggersStarted) return;
+        this.triggersStarted = true;
         this.log('Auto-launch enabled');
         this.triggers.forEach((trigger) => setupTrigger(this, trigger));
     }

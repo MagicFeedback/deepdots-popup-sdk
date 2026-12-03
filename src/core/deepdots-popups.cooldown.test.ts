@@ -112,6 +112,8 @@ describe('DeepdotsPopups · persistencia del cooldown', () => {
 
     popups.setUserId('user-b');
     popups.triggerEvent(EVENT);
+    // DD-714: el cambio de usuario vuelve a pedir los popups; el disparo espera a esa carga.
+    await flushPopupsLoad();
     expect(shown).toHaveBeenCalledTimes(2);
   });
 
