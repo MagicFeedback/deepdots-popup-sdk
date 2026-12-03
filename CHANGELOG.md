@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`key` in `init()`: one key for analytics, popups and contacts (DD-592).** The app key of an Analytics integration replaces `apiKey`, `analytics.publicKey` and `analytics.integration`. `init({ key })` is enough. The old keys keep working and win when passed, so nobody has to change anything. Needs the API that resolves the app key (MagicFeedback_API#963) in production before release.
+
 ### Fixed
+- **Playwright 1.64.1 (from 1.60.0), which supports Ubuntu 26.04.** The cause of the failure above: Playwright learned Ubuntu 26.04 in 1.61, so 1.60 could not install Chromium there. Same version as MagicSurvey's monitors, which already pass on 26.04. The visual regression image moves to `mcr.microsoft.com/playwright:v1.64.1-noble`. With this the `ubuntu-24.04` pin is no longer needed to make the monitor work; it stays so that a runner image change never lands unannounced. Dev dependency only, no SDK change.
 - **`DeepdotsProvider` crashed React Native Release builds at startup (DD-656).** The Provider loaded `react-native-mmkv` and `react-native-device-info` with `require(name)`. Metro only knows modules by numeric id, so that call fails at runtime and Metro reports it as fatal even inside try/catch: on Expo 58 / RN 0.88 Release the app died with `Requiring unknown module "react-native-mmkv"`. Even when it did not crash, the Provider never got MMKV or device info under Metro, and MMKV v4 has no `new MMKV()`, so storage fell back to memory. Now the host passes them as props: `<DeepdotsProvider config={...} mmkv={MMKVModule} deviceInfo={DeviceInfo}>`. `mmkv` takes the module (v2/v3 `new MMKV()`, v4 `createMMKV()`) or an instance; `backgroundTask` is a prop too. Without the props the Provider keeps working with in-memory storage. New exports `resolveMmkv` / `resolveDeviceInfo`. Hosts that use `setupReactNative` (like MOM) are not affected.
 
 ## [1.24.1] — 2026-12-01

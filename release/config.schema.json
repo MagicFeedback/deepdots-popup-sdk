@@ -24,9 +24,13 @@
     "DeepdotsInitParams": {
       "type": "object",
       "properties": {
+        "key": {
+          "type": "string",
+          "description": "App key of your Analytics (Integrations › Analytics). One key for analytics, popups and contacts: with it you do not need `apiKey` nor `analytics`. If you also pass the old keys, they win."
+        },
         "apiKey": {
           "type": "string",
-          "description": "API key for authentication"
+          "description": "Popup option key (old). Prefer `key`."
         },
         "nodeEnv": {
           "type": "string",
