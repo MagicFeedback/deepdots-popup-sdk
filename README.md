@@ -30,7 +30,7 @@ const popups = new DeepdotsPopups();
 
 popups.init({
   nodeEnv: 'production',
-  apiKey: 'YOUR_PUBLIC_API_KEY',
+  key: 'YOUR_APP_KEY', // Integrations › Analytics: one key for analytics, popups and contacts
   userId: 'customer-123',
   debug: false,
 });
@@ -52,6 +52,38 @@ Notes:
 - `nodeEnv: 'development'` uses `https://api-dev.deepdots.com`.
 - `userId` is optional, but recommended when popups are targeted per user.
 - `autoLaunch()` can be called immediately after `init()`: the SDK waits until the remote popups are loaded.
+
+### React Native
+
+Wrap your app in `DeepdotsProvider` and pass the native modules you have installed. Both are
+optional: without `mmkv` the SDK keeps its state in memory (user id, pending analytics and
+fatal crashes are lost when the app closes), without `deviceInfo` analytics carry no device data.
+
+```tsx
+import * as MMKV from 'react-native-mmkv';            // v2, v3 or v4 (createMMKV)
+import DeviceInfo from 'react-native-device-info';
+import { DeepdotsProvider, useDeepdots } from '@magicfeedback/popup-sdk/react-native';
+
+export default function App() {
+  return (
+    <DeepdotsProvider
+      config={{ apiKey: 'YOUR_PUBLIC_API_KEY', nodeEnv: 'production' }}
+      mmkv={MMKV}
+      deviceInfo={DeviceInfo}
+    >
+      <Root />
+    </DeepdotsProvider>
+  );
+}
+```
+
+- `mmkv` takes the `react-native-mmkv` module or an instance you already created. With the
+  module the SDK creates its own `deepdots-sdk` instance (`createMMKV()` on v4, `new MMKV()` on
+  v2/v3).
+- The Provider never loads these modules by itself: Metro cannot resolve a `require` by name at
+  runtime, and doing so crashed Release builds at startup (fixed in DD-656).
+- Need more control (your own renderer or container)? Use `setupReactNative(sdk, config, deps)`,
+  which takes the same `mmkv` / `deviceInfo` plus `appState`, `renderer` and `backgroundTask`.
 
 ## Real Use Cases From `examples/`
 
@@ -114,13 +146,16 @@ popups.init({
 
 Config fields:
 
-- `apiKey?: string`
+- `key?: string` — the app key of your Analytics (Integrations › Analytics). One key for
+  analytics, popups and contacts: with it you need neither `apiKey` nor `analytics`. The old
+  keys still work and, if you pass them too, they win.
+- `apiKey?: string` — popup option key (old, prefer `key`)
 - `userId?: string`
 - `nodeEnv?: 'development' | 'production'`
 - `debug?: boolean` — verbose logging
 - `logger?: DeepdotsLogger` — replaces `console` for SDK logs
 - `trackingEnabled?: boolean` — starts analytics on (default) or off, for consent flows
-- `analytics?: { publicKey: string; integration: string }` — enables the real analytics
+- `analytics?: { publicKey: string; integration: string }` — (old, prefer `key`) enables the real analytics
   delivery. Without it the analytics channel stays in dry-run: nothing is sent, and the
   payload is only logged when `debug` is on.
 - `trackLocalhost?: boolean` — default `false`: on a local dev host (`localhost`, `*.localhost`,

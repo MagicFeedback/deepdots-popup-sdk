@@ -48,7 +48,13 @@ export type { Appearance } from '../ui/appearance';
 import type { Appearance } from '../ui/appearance';
 
 export interface DeepdotsInitParams {
-    /** API key for authentication */
+    /**
+     * App key of your Analytics (Integrations › Analytics). One key for analytics, popups and
+     * contacts: with it you do not need `apiKey` nor `analytics`. If you also pass the old keys,
+     * they win.
+     */
+    key?: string;
+    /** Popup option key (old). Prefer `key`. */
     apiKey?: string;
     /** Node environment: 'development' or 'production' */
     nodeEnv?: 'development' | 'production';
