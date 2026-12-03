@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **"Collect analytics" switch per app (DD-828).** The API tells the SDK whether the app collects analytics, in the `X-Deepdots-Collect-Analytics` header of `GET /sdk/{key}/popups`. When it is `false` the SDK sends nothing to `POST /sdk/feedback` (sessions, screens and pages, events, metrics, crashes) and skips the IP geolocation lookup, while popups, their answers and contacts keep working. Events recorded before the answer are dropped. The value is remembered, so on the next start nothing leaves before the API confirms; when the switch is turned on again, what was held is sent. No header (older API) means on, as before. Needs MagicFeedback_API#1055.
+
 ## [1.25.0] — 2026-12-03
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
