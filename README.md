@@ -30,7 +30,7 @@ const popups = new DeepdotsPopups();
 
 popups.init({
   nodeEnv: 'production',
-  apiKey: 'YOUR_PUBLIC_API_KEY',
+  key: 'YOUR_APP_KEY', // Integrations › Analytics: one key for analytics, popups and contacts
   userId: 'customer-123',
   debug: false,
 });
@@ -146,13 +146,16 @@ popups.init({
 
 Config fields:
 
-- `apiKey?: string`
+- `key?: string` — the app key of your Analytics (Integrations › Analytics). One key for
+  analytics, popups and contacts: with it you need neither `apiKey` nor `analytics`. The old
+  keys still work and, if you pass them too, they win.
+- `apiKey?: string` — popup option key (old, prefer `key`)
 - `userId?: string`
 - `nodeEnv?: 'development' | 'production'`
 - `debug?: boolean` — verbose logging
 - `logger?: DeepdotsLogger` — replaces `console` for SDK logs
 - `trackingEnabled?: boolean` — starts analytics on (default) or off, for consent flows
-- `analytics?: { publicKey: string; integration: string }` — enables the real analytics
+- `analytics?: { publicKey: string; integration: string }` — (old, prefer `key`) enables the real analytics
   delivery. Without it the analytics channel stays in dry-run: nothing is sent, and the
   payload is only logged when `debug` is on.
 - `trackLocalhost?: boolean` — default `false`: on a local dev host (`localhost`, `*.localhost`,
