@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.25.0] — 2026-12-03
 
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
 ### Added
 - **`key` in `init()`: one key for analytics, popups and contacts (DD-592).** The app key of an Analytics integration replaces `apiKey`, `analytics.publicKey` and `analytics.integration`. `init({ key })` is enough. The old keys keep working and win when passed, so nobody has to change anything. Needs the API that resolves the app key (MagicFeedback_API#963) in production before release.
 
