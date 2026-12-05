@@ -22,7 +22,7 @@ import {
 } from '../types';
 // renderPopup se carga de forma PEREZOSA (dynamic import) para no arrastrar
 // `@magicfeedback/native` (browser) ni el CSS al importar el SDK en entornos sin DOM (React Native).
-import { setupTrigger } from '../triggers';
+import { setupTrigger, type TriggerDisposer } from '../triggers';
 import { resolveEnvironment } from '../config/env';
 import { PopupRenderer, createDefaultRenderer } from '../platform/renderer';
 import { TrackingManager, createDefaultStorage, type KeyValueStorage } from '../tracking/tracking-manager';
@@ -181,6 +181,8 @@ export class DeepdotsPopups {
     private pendingAutoLaunch = false;
     /** El auto-launch ya montó sus listeners (no se pueden desmontar). */
     private triggersStarted = false;
+    /** What undoes each trigger startTriggers() set up (see stopTriggers). */
+    private triggerDisposers: TriggerDisposer[] = [];
     /** Generación de la carga de popups en vuelo: una respuesta de otra se descarta (DD-714). */
     private popupsGeneration = 0;
 
@@ -1277,7 +1279,25 @@ export class DeepdotsPopups {
         if (this.triggersStarted) return;
         this.triggersStarted = true;
         this.log('Auto-launch enabled');
-        this.triggers.forEach((trigger) => setupTrigger(this, trigger));
+        this.triggerDisposers = this.triggers.map((trigger) => setupTrigger(this, trigger));
+    }
+
+    /**
+     * Remove every auto-launch trigger this instance set up: scroll, click and
+     * navigation listeners, pending time triggers and the History wrappers of exit
+     * triggers. Call it before dropping the instance (an SPA unmount, a test), so a
+     * new instance does not run on top of the old one's listeners. A later
+     * autoLaunch() sets them up again.
+     */
+    stopTriggers(): void {
+        const disposers = this.triggerDisposers;
+        this.triggerDisposers = [];
+        this.triggersStarted = false;
+        this.pendingAutoLaunch = false;
+        // Newest first: exit triggers wrap History one on top of the other, so the last
+        // one set up is the outermost wrapper and comes off first.
+        for (let k = disposers.length - 1; k >= 0; k -= 1) disposers[k]();
+        if (disposers.length) this.log('Auto-launch triggers removed');
     }
 
     /** Configure triggers for auto-launching popups (manual) */
