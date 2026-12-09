@@ -1,0 +1,22 @@
+{
+  "version": "1.26.0",
+  "status": "PASSED WITH KNOWN ISSUES",
+  "platforms": {
+    "Desktop web": "PASSED WITH KNOWN ISSUES",
+    "Mobile web": "PASSED"
+  },
+  "failures": [],
+  "knownIssues": {
+    "known issues (host widgets) › la burbuja de chat del host no tapa la X de un popup abajo a la derecha": [
+      "Desktop web"
+    ]
+  },
+  "counts": {
+    "executions": 89,
+    "passed": 87,
+    "retried": 0,
+    "failed": 0,
+    "skipped": 1,
+    "known": 1
+  }
+}
