@@ -83,6 +83,14 @@ export class NoopPopupRenderer implements PopupRenderer {
   hide(): void { /* no-op */ }
 }
 
+/**
+ * z-index del contenedor del popup: el máximo de 32 bits (DD-1100). Los chats de terceros
+ * (Intercom, Zendesk…) van en 2147483000; con 999999 su burbuja tapaba la X de un popup abajo a
+ * la derecha y no se podía cerrar. Con un empate gana el último del DOM, por eso `show()` mueve
+ * el contenedor al final del body.
+ */
+export const POPUP_Z_INDEX = 2147483647;
+
 /** Renderer para navegadores usando la implementación actual basada en renderPopup */
 export class BrowserPopupRenderer implements PopupRenderer {
   private container: HTMLElement | null = null;
@@ -100,7 +108,7 @@ export class BrowserPopupRenderer implements PopupRenderer {
           width: 100%;
           height: 100%;
           display: none;
-          z-index: 999999;
+          z-index: ${POPUP_Z_INDEX};
           background: rgba(0, 0, 0, 0.5);
           justify-content: center;
           align-items: center;
@@ -137,6 +145,8 @@ export class BrowserPopupRenderer implements PopupRenderer {
     if (this.visible) return;
     if (!this.container || !document.body.contains(this.container)) this.init();
     if (!this.container) return; // aún sin DOM
+    // Al final del body: con el mismo z-index que un widget del host añadido después, gana el último.
+    if (document.body.lastElementChild !== this.container) document.body.appendChild(this.container);
     this.visible = true;
     const container = this.container;
     void import('../ui/renderPopup').then(
