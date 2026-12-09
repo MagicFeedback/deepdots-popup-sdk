@@ -1877,7 +1877,13 @@ export class DeepdotsPopups {
         // Sin POST pendiente no se cede el turno: el GET sale en el mismo tick que antes.
         if (this.contactSync) await this.waitForContactSync();
         const filter = userId ? { where: { userId } } : null;
-        const query = filter ? `?filter=${encodeURIComponent(JSON.stringify(filter))}` : '';
+        // DD-1060: el id anónimo del SDK va marcado para que el API no cree un contacto CRM por
+        // visitante sin identificar (Lemu: uno por móvil que abría la app). API anterior lo ignora.
+        const anonymous = !!userId && !!this.tracking && this.tracking.isAnonymous() && userId === this.tracking.getUserId();
+        const params: string[] = [];
+        if (filter) params.push(`filter=${encodeURIComponent(JSON.stringify(filter))}`);
+        if (anonymous) params.push('anonymous=true');
+        const query = params.length ? `?${params.join('&')}` : '';
         const endpoint = `${baseUrl}/sdk/${encodeURIComponent(apiKey)}/popups${query}`;
         try {
             const response = await fetch(endpoint);

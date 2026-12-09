@@ -80,4 +80,26 @@ describe('GET /sdk/{key}/popups · userId del filtro', () => {
 
     expect(filterUserId(urls.find((u) => u.startsWith('GET')) as string)).toBe('host-user-42');
   });
+
+  it('DD-1060: el id anónimo del SDK va con anonymous=true', async () => {
+    const urls = mockApi();
+    const popups = new DeepdotsPopups();
+    popups.setRenderer(new NoopPopupRenderer());
+    popups.init({ apiKey: 'k', storage: new InMemoryStorage() });
+    await flushPopupsLoad();
+
+    const get = new URL((urls.find((u) => u.startsWith('GET')) as string).replace(/^GET /, ''));
+    expect(get.searchParams.get('anonymous')).toBe('true');
+  });
+
+  it('DD-1060: con userId del host no se marca como anónimo', async () => {
+    const urls = mockApi();
+    const popups = new DeepdotsPopups();
+    popups.setRenderer(new NoopPopupRenderer());
+    popups.init({ apiKey: 'k', userId: 'host-user-42', storage: new InMemoryStorage() });
+    await flushPopupsLoad();
+
+    const get = new URL((urls.find((u) => u.startsWith('GET')) as string).replace(/^GET /, ''));
+    expect(get.searchParams.has('anonymous')).toBe(false);
+  });
 });
