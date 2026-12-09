@@ -22,7 +22,7 @@ import {
 } from '../types';
 // renderPopup se carga de forma PEREZOSA (dynamic import) para no arrastrar
 // `@magicfeedback/native` (browser) ni el CSS al importar el SDK en entornos sin DOM (React Native).
-import { setupTrigger } from '../triggers';
+import { setupTrigger, type TriggerDisposer } from '../triggers';
 import { resolveEnvironment } from '../config/env';
 import { PopupRenderer, createDefaultRenderer } from '../platform/renderer';
 import { TrackingManager, createDefaultStorage, type KeyValueStorage } from '../tracking/tracking-manager';
@@ -47,6 +47,13 @@ import { getReactNativePlatform, resolveBackgroundTask, type ReactNativePlatform
 import { buildMessageParams, MessageGuard, type MessageStage, type TrackMessageOptions } from '../analytics/messaging';
 
 const EXIT_QUEUE_STORAGE_KEY = '__deepdots_exit_popup_queue__';
+/**
+ * DD-828: el interruptor "Collect analytics" de la app llega en esta cabecera del
+ * `GET /sdk/{apiKey}/popups` (`true` | `false`; sin cabecera = API anterior = on).
+ */
+export const COLLECT_ANALYTICS_HEADER = 'X-Deepdots-Collect-Analytics';
+/** DD-828: último valor `false` visto, para no enviar nada en el arranque siguiente. */
+const COLLECT_ANALYTICS_STORAGE_KEY = 'deepdots_collect_analytics_off';
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const ANALYTICS_MAX_BATCH_SIZE = 20;
 const ANALYTICS_FLUSH_INTERVAL_MS = 30_000;
@@ -174,6 +181,8 @@ export class DeepdotsPopups {
     private pendingAutoLaunch = false;
     /** El auto-launch ya montó sus listeners (no se pueden desmontar). */
     private triggersStarted = false;
+    /** What undoes each trigger startTriggers() set up (see stopTriggers). */
+    private triggerDisposers: TriggerDisposer[] = [];
     /** Generación de la carga de popups en vuelo: una respuesta de otra se descarta (DD-714). */
     private popupsGeneration = 0;
 
@@ -263,6 +272,17 @@ export class DeepdotsPopups {
     private geoEnabled = true;
     /** Solo se consulta a terceros si el país/ciudad se va a enviar (analytics configurado). */
     private geoWanted = false;
+    /**
+     * DD-828: interruptor "Collect analytics" de la app.
+     *  - `on`: se envía como siempre (también sin apiKey o con una API sin la cabecera).
+     *  - `unknown`: el GET de popups aún no respondió; se registra y se envía con normalidad
+     *    (el primer flush periódico llega después del GET).
+     *  - `cached-off`: la última vez estaba apagado; se registra pero no se envía nada hasta
+     *    que el GET confirme. Si dice `true`, sale lo acumulado; si `false`, se tira.
+     *  - `off`: confirmado apagado: no se registra ni se envía nada (popups, respuestas y
+     *    contacts siguen igual). Los eventos del host son no-op.
+     */
+    private collectAnalytics: 'unknown' | 'on' | 'cached-off' | 'off' = 'unknown';
     /** Evita más de un lookup por instancia (el consentimiento puede ir y venir). */
     private geoLookupStarted = false;
 
@@ -337,6 +357,11 @@ export class DeepdotsPopups {
         // (respuesta de POST /sdk/popups) y se cachea — el SDK no genera ni expira sesiones.
         const storage = config.storage ?? createDefaultStorage();
         this.storage = storage;
+        this.collectAnalytics = !config.apiKey
+            ? 'on'
+            : readCollectAnalyticsOff(storage, config.apiKey)
+              ? 'cached-off'
+              : 'unknown';
         this.loadPopupState(storage);
         this.tracking = new TrackingManager({
             storage,
@@ -444,6 +469,7 @@ export class DeepdotsPopups {
         });
         this.navObserver.onVisit((v) => {
             if (!this.tracking?.isTrackingEnabled()) return;
+            if (this.collectAnalytics === 'off') return;
             const params = { screen: v.screen, path: v.path, duration_seconds: v.durationSeconds };
             this.analytics?.track('deepdots_page_view', params, { miniService: v.miniService ?? null });
             this.log('analytics · track:', 'deepdots_page_view', params);
@@ -569,6 +595,7 @@ export class DeepdotsPopups {
     /** Registra un evento de analítica (modelo GA: nombre + params). No-op si tracking off. */
     track(name: string, params?: Record<string, unknown>): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        if (this.collectAnalytics === 'off') return;
         // Los eventos del SDK ya van en el namespace `deepdots_`; los custom del host se
         // prefijan con `deepdots_event_` para poder distinguirlos en analítica.
         const eventName = name.startsWith(RESERVED_EVENT_PREFIX) ? name : `${CUSTOM_EVENT_PREFIX}${name}`;
@@ -579,6 +606,7 @@ export class DeepdotsPopups {
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
     setUserAttributes(attributes: Record<string, string | number | boolean>): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        if (this.collectAnalytics === 'off') return;
         this.analytics?.setUserAttributes(attributes);
     }
 
@@ -588,6 +616,7 @@ export class DeepdotsPopups {
      */
     setMetric(key: string, value: string | number | boolean): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        if (this.collectAnalytics === 'off') return;
         this.analytics?.setMetric(key, value);
         this.log('analytics · setMetric:', key, value);
     }
@@ -957,6 +986,9 @@ export class DeepdotsPopups {
      */
     flushAnalytics(options?: { final?: boolean; sessionEnd?: boolean; persist?: boolean }): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        // DD-828: con el interruptor apagado (o apagado la última vez, hasta que el GET de
+        // popups confirme) no sale nada hacia `POST /sdk/feedback`.
+        if (this.collectAnalytics === 'off' || this.collectAnalytics === 'cached-off') return;
         this.analytics?.flush(this.analyticsIdentity(), options);
     }
 
@@ -1165,6 +1197,8 @@ export class DeepdotsPopups {
         }
         if (!this.geoWanted || this.geoLookupStarted) return;
         if (!this.tracking?.isTrackingEnabled()) return;
+        // DD-828: sin analytics no se consulta a terceros.
+        if (this.collectAnalytics === 'off' || this.collectAnalytics === 'cached-off') return;
         this.geoLookupStarted = true;
         fetchGeo()
             .then((geo) => {
@@ -1245,7 +1279,25 @@ export class DeepdotsPopups {
         if (this.triggersStarted) return;
         this.triggersStarted = true;
         this.log('Auto-launch enabled');
-        this.triggers.forEach((trigger) => setupTrigger(this, trigger));
+        this.triggerDisposers = this.triggers.map((trigger) => setupTrigger(this, trigger));
+    }
+
+    /**
+     * Remove every auto-launch trigger this instance set up: scroll, click and
+     * navigation listeners, pending time triggers and the History wrappers of exit
+     * triggers. Call it before dropping the instance (an SPA unmount, a test), so a
+     * new instance does not run on top of the old one's listeners. A later
+     * autoLaunch() sets them up again.
+     */
+    stopTriggers(): void {
+        const disposers = this.triggerDisposers;
+        this.triggerDisposers = [];
+        this.triggersStarted = false;
+        this.pendingAutoLaunch = false;
+        // Newest first: exit triggers wrap History one on top of the other, so the last
+        // one set up is the outermost wrapper and comes off first.
+        for (let k = disposers.length - 1; k >= 0; k -= 1) disposers[k]();
+        if (disposers.length) this.log('Auto-launch triggers removed');
     }
 
     /** Configure triggers for auto-launching popups (manual) */
@@ -1776,6 +1828,37 @@ export class DeepdotsPopups {
         }
     }
 
+    /**
+     * DD-828: aplica el interruptor "Collect analytics" que trae el GET de popups. `false`
+     * apaga analytics (se tira lo acumulado y no se envía nada más) y se recuerda para el
+     * arranque siguiente; `true` o sin cabecera (API anterior) lo enciende y, si estaba
+     * retenido por el valor recordado, envía lo acumulado. Se reevalúa en cada GET, así que
+     * volver a encenderlo en el Admin funciona en la carga siguiente.
+     */
+    private applyCollectAnalytics(header: string | null): void {
+        const off = header !== null && header.trim().toLowerCase() === 'false';
+        const apiKey = this.config?.apiKey;
+        if (this.storage && apiKey) writeCollectAnalyticsOff(this.storage, apiKey, off);
+        if (off) {
+            if (this.collectAnalytics !== 'off') this.log('analytics · off for this app (Collect analytics): nothing is sent');
+            this.collectAnalytics = 'off';
+            this.analytics?.clear();
+            return;
+        }
+        const previous = this.collectAnalytics;
+        this.collectAnalytics = 'on';
+        if (previous === 'cached-off' || previous === 'off') {
+            this.log('analytics · on again for this app');
+            // Apagado confirmado en esta carga: el session_start no se registró y la sesión
+            // abierta no contaría. Con `cached-off` sí se registró (solo se retenía el envío).
+            if (previous === 'off' && this.sessionOpen) {
+                this.track('deepdots_session_start', { reason: 'tracking_enabled' });
+            }
+            this.resolveGeo();
+            this.flushAnalytics();
+        }
+    }
+
     /** Fetch al servidor para obtener popups. `null` si la carga falló (red, no-2xx, payload inválido). */
     private async fetchPopupsFromServer(): Promise<unknown[] | null> {
         const apiKey = this.config?.apiKey;
@@ -1802,6 +1885,7 @@ export class DeepdotsPopups {
                 this.log('Failed to fetch popups', response.status, response.statusText);
                 return null;
             }
+            this.applyCollectAnalytics(readHeader(response, COLLECT_ANALYTICS_HEADER));
             const raw = await response.text();
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) {
@@ -2212,5 +2296,32 @@ export class DeepdotsPopups {
         return defs
             .map((def) => this.normalizePopupDefinition(def))
             .filter((def): def is NormalizedPopupDefinition => !!def && this.isPopupDefinition(def));
+    }
+}
+
+/** Cabecera de una respuesta de `fetch`; null si no está (o el fetch del host no da headers). */
+function readHeader(response: Response, name: string): string | null {
+    try {
+        const headers = (response as { headers?: { get?: (n: string) => string | null } }).headers;
+        return typeof headers?.get === 'function' ? headers.get(name) ?? null : null;
+    } catch {
+        return null;
+    }
+}
+
+function readCollectAnalyticsOff(storage: KeyValueStorage, apiKey: string): boolean {
+    try {
+        return storage.getItem(COLLECT_ANALYTICS_STORAGE_KEY) === apiKey;
+    } catch {
+        return false;
+    }
+}
+
+function writeCollectAnalyticsOff(storage: KeyValueStorage, apiKey: string, off: boolean): void {
+    try {
+        if (off) storage.setItem(COLLECT_ANALYTICS_STORAGE_KEY, apiKey);
+        else if (storage.getItem(COLLECT_ANALYTICS_STORAGE_KEY) === apiKey) storage.removeItem(COLLECT_ANALYTICS_STORAGE_KEY);
+    } catch {
+        /* sin storage solo vale para esta carga */
     }
 }

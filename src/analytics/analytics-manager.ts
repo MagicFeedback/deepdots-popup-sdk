@@ -215,6 +215,11 @@ export class AnalyticsManager {
     }
   }
 
+  /** DD-828: vacía el buffer sin enviar nada (la app no recoge analytics). */
+  clear(): void {
+    this.events = [];
+  }
+
   /**
    * Olvida lo que pertenecía al usuario anterior (user attributes + métricas) al cambiar de
    * usuario. NO toca el buffer de eventos: el cierre de sesión ya lo vació con la identidad
