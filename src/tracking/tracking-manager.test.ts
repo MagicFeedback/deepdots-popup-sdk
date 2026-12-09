@@ -31,6 +31,12 @@ describe('TrackingManager', () => {
     new TrackingManager({ storage, now, uuid, ...overrides });
 
   describe('user_id', () => {
+    it('isAnonymous only with the SDK-generated id (DD-1060)', () => {
+      expect(make().isAnonymous()).toBe(true);
+      expect(make({ clientUserId: 'client-123' }).isAnonymous()).toBe(false);
+      expect(make({ enabled: false }).isAnonymous()).toBe(false);
+    });
+
     it('uses the client-provided id without generating or persisting one', () => {
       const tm = make({ clientUserId: 'client-123' });
 
