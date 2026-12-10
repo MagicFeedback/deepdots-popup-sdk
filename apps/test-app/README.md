@@ -173,9 +173,10 @@ Si cambias `scenarios.json`, actualiza también esa config en el Admin Panel de 
 
 ## Hallazgos conocidos
 
-- **La burbuja de chat del host tapa la X de un popup abajo a la derecha.** El contenedor del
-  popup va con z-index 999999, y los widgets de chat suelen ir en 2147483000. Hay un test con
-  `test.fail()`.
+- **(Arreglado en DD-1100, tras 1.26.0.) La burbuja de chat del host tapaba la X de un popup abajo
+  a la derecha.** El contenedor del popup iba con z-index 999999 y los widgets de chat suelen ir en
+  2147483000. Ahora va con 2147483647 y se mueve al final del body al mostrarse. El test sigue
+  marcado `test.fail()` en las versiones anteriores (`KNOWN_BUGS['chat-bubble-covers-x']`).
 - **`h2 { … !important }` del host se cuela en el título del popup.** Se ve con `css=competing`;
   queda para la regresión visual (MF-3247).
 - **`segments.path` con hash (`/#/game`) no coincide si la URL lleva query antes del hash.** El

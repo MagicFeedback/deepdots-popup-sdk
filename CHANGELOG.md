@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.1] — 2026-12-10
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Fixed
+- **A host chat bubble no longer covers the popup's close button (DD-1100).** The popup container used `z-index: 999999`, below the 2147483000 that chat widgets such as Intercom or Zendesk use, so a popup at the bottom right had its X under the bubble and could not be closed. The container now uses the maximum `z-index` (2147483647) and moves to the end of `<body>` each time a popup opens, so it also wins against a widget at the same `z-index`. Nothing changes for hosts.
+
+### Changed
+- **The SDK's anonymous id is marked in `GET /sdk/{key}/popups` (DD-1060).** When the host passes no `userId` (in `init()` or `setUserId()`), the request carries `anonymous=true` next to the filter. The API then serves the popups without creating a CRM contact for that visitor; the contact is created on the first popup event. Before, every visitor that loaded the page became a contact (`Contact <uuid>`), even if no popup was ever shown. An older API ignores the parameter.
+
 ## [1.26.0] — 2026-12-09
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
