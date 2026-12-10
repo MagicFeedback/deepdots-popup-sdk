@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.1] — 2026-12-10
+
 ### Fixed
 - **A host chat bubble no longer covers the popup's close button (DD-1100).** The popup container used `z-index: 999999`, below the 2147483000 that chat widgets such as Intercom or Zendesk use, so a popup at the bottom right had its X under the bubble and could not be closed. The container now uses the maximum `z-index` (2147483647) and moves to the end of `<body>` each time a popup opens, so it also wins against a widget at the same `z-index`. Nothing changes for hosts.
 
