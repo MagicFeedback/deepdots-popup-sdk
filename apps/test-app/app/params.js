@@ -7,7 +7,7 @@ export const PARAMS = {
   scenario: {
     default: 'all',
     label: 'scenario',
-    options: ['all', 'checkout-time', 'exit-checkout', 'rate-product', 'help-click', 'redisplay', 'not-on-cart', 'scroll-products', 'release-fixtures'],
+    options: ['all', 'checkout-time', 'exit-checkout', 'rate-product', 'rate-delay', 'help-click', 'redisplay', 'not-on-cart', 'scroll-products', 'release-fixtures'],
   },
   popups: { default: 'fixture', label: 'popups', options: ['fixture', 'live'] },
   survey: { default: 'dev', label: 'survey', options: ['dev', 'fixture'] },
@@ -20,9 +20,16 @@ export const PARAMS = {
   init: { default: 'once', label: 'init', options: ['once', 'twice'] },
   nav: { default: 'history', label: 'nav', options: ['history', 'silent'] },
   load: { default: 'immediate', label: 'load', options: ['immediate', 'consent', 'delayed'] },
+  // DD-248: Style del survey (solo con survey=fixture) y modo forzado por la app (DD-241).
+  style: { default: '', label: 'style', options: ['', 'dark', 'dark-block'] },
+  appearance: { default: '', label: 'appearance', options: ['', 'light', 'dark', 'system'] },
   css: { default: 'competing', label: 'css', options: ['competing', 'clean'] },
   lang: { default: 'es', label: 'lang', options: ['es', 'en'] },
   user: { default: '', label: 'user', options: null },
+  // DD-558: with popups=live, another DEV popup config (its public key) and the contact's email
+  // sent as contactAttributes (exclusions by email or domain, DD-333).
+  key: { default: '', label: 'key', options: null },
+  email: { default: '', label: 'email', options: null },
   debug: { default: '0', label: 'debug', options: ['0', '1'] },
 };
 

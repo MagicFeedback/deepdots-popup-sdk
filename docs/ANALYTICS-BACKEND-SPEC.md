@@ -78,7 +78,7 @@ SDK (cliente)                          Backend
 | Prefijo | Origen | Ejemplos |
 |---|---|---|
 | `deepdots_` | Sistema — generado automáticamente por el SDK | `deepdots_user_id`, `deepdots_platform`, `deepdots_country` |
-| `deepdots_` | Eventos reservados del SDK | `deepdots_page_view`, `deepdots_user_engagement`, `deepdots_mini_service_enter/exit`, `deepdots_search`, `deepdots_findability_friction`, `deepdots_funnel_step`, `deepdots_meaningful_interaction` |
+| `deepdots_` | Eventos reservados del SDK | `deepdots_page_view`, `deepdots_user_engagement`, `deepdots_mini_service_enter/exit`, `deepdots_search`, `deepdots_findability_friction`, `deepdots_funnel_step`, `deepdots_meaningful_interaction`, `deepdots_survey_shown`, `deepdots_survey_completed`, `deepdots_survey_error` |
 | *(sin prefijo)* | Host — atributos del cliente vía `setUserAttributes()` | `plan`, `sector`, `age` |
 | `deepdots_event_` | Eventos custom del host vía `track()` | `deepdots_event_add_to_cart`, `deepdots_event_checkout_started` |
 
@@ -248,6 +248,11 @@ Se emite al abrir sesión. Base para Crash-Free Users (#14). El `reason` (web de
 | `idle_timeout` | La pestaña vuelve a verse tras más de 30 min oculta (web): la anterior se cerró o se descartó |
 | `bfcache_restore` | La página vuelve de la bfcache (botón atrás) fuera de la ventana de reanudación (web) |
 
+**Identificación (anónimo → `userId`, desde 1.20.0).** Cuando la app arranca sin `userId` y lo pone al hacer login, es la misma persona: el `session_start` de la sesión nueva (`reason: "user_change"`) lleva además `identified: true`, `previous_user_id` (el id anónimo del SDK) y, si el registro anterior ya existía, `previous_session_id`. Para contar personas, el backend une `previous_user_id` con el `deepdots_user_id` de la sesión. De un usuario a otro, o al hacer logout, no se envían.
+```json
+{ "timestamp": 1750000000000, "reason": "user_change", "identified": true, "previous_user_id": "6f1c…", "previous_session_id": "a2b9…" }
+```
+
 #### `deepdots_session_end`
 Último evento de la sesión: viaja en el lote que lleva `completed: true` (ver §7). El `reason` dice qué lo provocó.
 ```json
@@ -256,20 +261,23 @@ Se emite al abrir sesión. Base para Crash-Free Users (#14). El `reason` (web de
 | `reason` | Cuándo |
 |---|---|
 | `page_hide` | La página web se cierra o se navega fuera (`pagehide`) **sin poder suspenderse** (aún no se conocía el registro o no hay `sessionStorage`). Con el registro conocido, el `pagehide` suspende (ver `deepdots_session_suspend`); este `reason` lo añade también el backend al cerrar una sesión suspendida |
-| `background` | La app pasa a background (RN/nativo) |
+| `background` | La app pasa a background (nativo; React Native solo si aún no se conocía el registro). Desde 1.21.0 React Native **suspende** al pasar a background (ver `deepdots_session_suspend`); este `reason` lo añade el backend al cerrar una sesión suspendida en background |
 | `user_change` | `setUserId()` o un `init()` con otro `userId` (login/logout) |
 | `tracking_disabled` | `setTrackingEnabled(false)` (consentimiento revocado) |
 | `manual` | El host llamó a `endSession()` |
 | `idle_timeout` | La pestaña vuelve a verse tras más de 30 min oculta (web, desde 1.8.3): se cierra y se abre otra |
 
-#### `deepdots_session_suspend` (web, desde 1.11.0)
-La página se ocultó (`pagehide`: recarga, navegación con carga completa o cierre de la pestaña, que el navegador no distingue). Viaja en el último lote de esa carga, **sin `completed`**: la sesión sigue abierta. Ver §7.
+#### `deepdots_session_suspend` (web desde 1.11.0, React Native desde 1.21.0)
+- Web (`reason: page_hide`): la página se ocultó (`pagehide`: recarga, navegación con carga completa o cierre de la pestaña, que el navegador no distingue).
+- React Native (`reason: background`): la app pasó a background. Si vuelve en menos de 5 min sigue la misma sesión (salir a firmar en otra app y volver es una visita, no dos).
+
+Viaja en el último lote, **sin `completed`**: la sesión sigue abierta. Ver §7.
 ```json
 { "timestamp": 1750000090000, "reason": "page_hide" }
 ```
 
-#### `deepdots_session_resume` (web, desde 1.11.0)
-La página volvió a cargar en la misma pestaña (o volvió de la bfcache) a menos de 1 min de su `deepdots_session_suspend`, y sigue en el mismo registro. Sustituye al `deepdots_session_start`: no es una sesión nueva. `suspended_ms` = tiempo entre la suspensión y la reanudación.
+#### `deepdots_session_resume` (web desde 1.11.0, React Native desde 1.21.0)
+La página volvió a cargar en la misma pestaña (o volvió de la bfcache) a menos de 1 min de su `deepdots_session_suspend`, o la app volvió de background a menos de 5 min, y sigue en el mismo registro. Sustituye al `deepdots_session_start`: no es una sesión nueva. `suspended_ms` = tiempo entre la suspensión y la reanudación.
 ```json
 { "timestamp": 1750000092000, "suspended_ms": 2000 }
 ```
@@ -477,8 +485,9 @@ Ahora el `pagehide` **suspende** la sesión:
    `sessionId` y un `deepdots_session_resume` en lugar de `deepdots_session_start`.
 4. Si no vuelve (pestaña cerrada), **el backend cierra la sesión**: Run_Jobs
    `incomplete-surveys` cierra una sesión cuyo último lote lleva `deepdots_session_suspend` y
-   que lleva `SUSPEND_GRACE_MINUTES` (3 min) sin otro lote, sin esperar a los 60 min de
-   inactividad, y le añade el `deepdots_session_end` con `reason: page_hide`. El feedback
+   que lleva `SUSPEND_GRACE_MINUTES` (8 min desde el 11-nov-2026; antes 3) sin otro lote, sin
+   esperar a los 60 min de inactividad, y le añade el `deepdots_session_end` con el `reason` de
+   la suspensión (`page_hide` o `background`) y su hora. El feedback
    llega a los pocos minutos de cerrar la pestaña (lo que tarde el siguiente barrido).
 
 Si en el `pagehide` aún no se conoce el registro (el primer POST sigue en vuelo) o no hay

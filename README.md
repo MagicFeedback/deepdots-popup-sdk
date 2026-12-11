@@ -30,7 +30,7 @@ const popups = new DeepdotsPopups();
 
 popups.init({
   nodeEnv: 'production',
-  apiKey: 'YOUR_PUBLIC_API_KEY',
+  key: 'YOUR_APP_KEY', // Integrations › Analytics: one key for analytics, popups and contacts
   userId: 'customer-123',
   debug: false,
 });
@@ -52,6 +52,38 @@ Notes:
 - `nodeEnv: 'development'` uses `https://api-dev.deepdots.com`.
 - `userId` is optional, but recommended when popups are targeted per user.
 - `autoLaunch()` can be called immediately after `init()`: the SDK waits until the remote popups are loaded.
+
+### React Native
+
+Wrap your app in `DeepdotsProvider` and pass the native modules you have installed. Both are
+optional: without `mmkv` the SDK keeps its state in memory (user id, pending analytics and
+fatal crashes are lost when the app closes), without `deviceInfo` analytics carry no device data.
+
+```tsx
+import * as MMKV from 'react-native-mmkv';            // v2, v3 or v4 (createMMKV)
+import DeviceInfo from 'react-native-device-info';
+import { DeepdotsProvider, useDeepdots } from '@magicfeedback/popup-sdk/react-native';
+
+export default function App() {
+  return (
+    <DeepdotsProvider
+      config={{ apiKey: 'YOUR_PUBLIC_API_KEY', nodeEnv: 'production' }}
+      mmkv={MMKV}
+      deviceInfo={DeviceInfo}
+    >
+      <Root />
+    </DeepdotsProvider>
+  );
+}
+```
+
+- `mmkv` takes the `react-native-mmkv` module or an instance you already created. With the
+  module the SDK creates its own `deepdots-sdk` instance (`createMMKV()` on v4, `new MMKV()` on
+  v2/v3).
+- The Provider never loads these modules by itself: Metro cannot resolve a `require` by name at
+  runtime, and doing so crashed Release builds at startup (fixed in DD-656).
+- Need more control (your own renderer or container)? Use `setupReactNative(sdk, config, deps)`,
+  which takes the same `mmkv` / `deviceInfo` plus `appState`, `renderer` and `backgroundTask`.
 
 ## Real Use Cases From `examples/`
 
@@ -114,15 +146,26 @@ popups.init({
 
 Config fields:
 
-- `apiKey?: string`
+- `key?: string` — the app key of your Analytics (Integrations › Analytics). One key for
+  analytics, popups and contacts: with it you need neither `apiKey` nor `analytics`. The old
+  keys still work and, if you pass them too, they win.
+- `apiKey?: string` — popup option key (old, prefer `key`)
 - `userId?: string`
 - `nodeEnv?: 'development' | 'production'`
 - `debug?: boolean` — verbose logging
 - `logger?: DeepdotsLogger` — replaces `console` for SDK logs
 - `trackingEnabled?: boolean` — starts analytics on (default) or off, for consent flows
-- `analytics?: { publicKey: string; integration: string }` — enables the real analytics
+- `analytics?: { publicKey: string; integration: string }` — (old, prefer `key`) enables the real analytics
   delivery. Without it the analytics channel stays in dry-run: nothing is sent, and the
   payload is only logged when `debug` is on.
+- `trackLocalhost?: boolean` — default `false`: on a local dev host (`localhost`, `*.localhost`,
+  `127.x.x.x`, `0.0.0.0`, `::1`) the analytics channel stays in dry-run even with `analytics`
+  set, so local development does not land in your production project. Popups and surveys work
+  the same. Pass `true` to send from localhost (for example to test analytics against DEV).
+- `allowAutomatedBrowsers?: boolean` — default `false`: in a crawler (bingbot, Googlebot...) or a
+  browser driven by automation (`navigator.webdriver`: Playwright, Selenium, Puppeteer) the SDK
+  makes no API call (no popups, no contact, no analytics), so bots never become contacts nor use
+  a popup's daily viewer quota. Pass `true` only for your own end-to-end tests. Web only.
 - `onFeedbackSession?: (session: { sessionId: string; status: 'open' | 'closed' }) => void` —
   called when an analytics session opens or closes, with the id the Deepdots API stores as
   `sdkSessionId` on the feedback the session becomes. See
@@ -302,7 +345,7 @@ because the HTML reveals itself; the container just appears a few hundred ms bef
 
 Each popup draws its survey with the survey version assigned to it in the Admin (*Survey frontend version*: latest or pinned), like the survey page does. The API sends it per popup as `surveyFrontend.sdkVersion`, the `@magicfeedback/native` version that survey release was built with.
 
-- Supported versions: `SUPPORTED_SURVEY_SDK_VERSIONS` (now 2.2.38, 2.2.39), the ones whose survey CSS this SDK vendors (`src/assets/survey-css/<v>.css`, scoped to `.deepdots-popup` like `style.css`). JS and CSS follow the version together.
+- Supported versions: `SUPPORTED_SURVEY_SDK_VERSIONS` (now 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48), the ones whose survey CSS this SDK vendors (`src/assets/survey-css/<v>.css`, scoped to `.deepdots-popup` like `style.css`). JS and CSS follow the version together.
 - DOM popup: the browser bundle of that exact version comes from jsDelivr (then unpkg); its CSS ships inside this SDK as a lazy chunk. React Native's WebView loads both from the CDN (the CSS from this package's `dist/assets/assets/survey-css`).
 - Missing (older API, survey release without `sdkVersion`), unsupported, or failing to load (no network, a CSP without `cdn.jsdelivr.net`/`unpkg.com` in `script-src`): the bundled JS and CSS (`BUNDLED_SURVEY_SDK_VERSION`), as before. Never one version's JS with another's CSS.
 - With `debug: true` the choice is logged (`[Deepdots] survey SDK 2.2.38 (assigned)`); an invalid version or a load failure is always logged as a warning (unsupported is debug-only: it is normal for older survey versions). The popup element carries it in `data-survey-sdk`.
@@ -577,7 +620,9 @@ interface PopupDefinition {
   productId: string;
   style?: {
     theme: 'light' | 'dark';
-    position: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | 'center';
+    position: 'top' | 'bottom' | 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | 'center';
+    size?: 'small' | 'regular'; // card up to 360px / 600px (default regular)
+    blockPage?: boolean;        // backdrop + keeps the clicks; center always blocks (default false)
     imageUrl: string | null;
     font?: {
       family: string;   // clean family name, not a stack
@@ -601,6 +646,8 @@ The SDK emits:
 - `popup_clicked`
 - `survey_completed`
 - `survey_error`
+
+With analytics configured (`init({ analytics })`) and tracking on, `popup_shown` and `survey_completed` are also sent to analytics as `deepdots_survey_shown` and `deepdots_survey_completed` (`survey_id`, `popup_id`), so App Analytics can compute survey participation (completed / shown). They are sent only when the popup is really painted (not when another popup is already open).
 
 Payload:
 

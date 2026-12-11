@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DeepdotsPopups } from '../core/deepdots-popups';
 import { NoopPopupRenderer } from '../platform/renderer';
-import { setupReactNative, mmkvStorage, collectRnDevice } from './setup';
+import { setupReactNative, mmkvStorage, collectRnDevice, resolveMmkv, resolveDeviceInfo } from './setup';
 
 // Fakes de los módulos nativos
 function fakeMmkv() {
@@ -28,6 +28,36 @@ describe('mmkvStorage', () => {
     expect(s.getItem('k')).toBe('v');
     s.removeItem('k');
     expect(s.getItem('k')).toBeNull();
+  });
+});
+
+describe('mmkvStorage con react-native-mmkv v4 (remove, sin delete)', () => {
+  function fakeMmkvV4() {
+    const m = new Map<string, string>();
+    return {
+      getString: (k: string) => m.get(k),
+      set: (k: string, v: string) => void m.set(k, v),
+      remove: (k: string) => m.delete(k),
+    };
+  }
+
+  it('borra con remove() y no lanza', () => {
+    const s = mmkvStorage(fakeMmkvV4());
+    s.setItem('k', 'v');
+    expect(() => s.removeItem('k')).not.toThrow();
+    expect(s.getItem('k')).toBeNull();
+  });
+
+  it('un crash ya reenviado no se reenvía en el arranque siguiente', () => {
+    const mmkv = fakeMmkvV4();
+    mmkv.set('deepdots.crash.queue', JSON.stringify([{
+      crashedAt: 1, crashType: 'Error', message: 'boom', stack: '', fatal: true, handled: false,
+      severity: 'fatal', sessionId: null,
+    }]));
+    const first = new DeepdotsPopups();
+    first.setRenderer(new NoopPopupRenderer());
+    setupReactNative(first, { debug: false }, { mmkv, errorUtils: null });
+    expect(mmkv.getString('deepdots.crash.queue')).toBeUndefined();
   });
 });
 
@@ -115,5 +145,61 @@ describe('setupReactNative', () => {
 
     expect(spy).toHaveBeenCalledWith(errorUtils);
     expect(typeof handler).toBe('function');
+  });
+});
+
+describe('resolveMmkv (DD-656: el host pasa MMKV al Provider)', () => {
+  function store() {
+    const m = new Map<string, string>();
+    return { getString: (k: string) => m.get(k), set: (k: string, v: string) => void m.set(k, v), remove: (k: string) => m.delete(k) };
+  }
+
+  it('una instancia ya creada se usa tal cual', () => {
+    const inst = store();
+    expect(resolveMmkv(inst)).toBe(inst);
+  });
+
+  it('módulo v4: usa createMMKV({ id: deepdots-sdk })', () => {
+    const inst = store();
+    const createMMKV = vi.fn(() => inst);
+    expect(resolveMmkv({ createMMKV })).toBe(inst);
+    expect(createMMKV).toHaveBeenCalledWith({ id: 'deepdots-sdk' });
+  });
+
+  it('módulo v2/v3: usa new MMKV({ id })', () => {
+    const ids: string[] = [];
+    class MMKV { constructor(c: { id: string }) { ids.push(c.id); } getString() { return undefined; } set() {} }
+    const r = resolveMmkv({ MMKV });
+    expect(r).toBeInstanceOf(MMKV);
+    expect(ids).toEqual(['deepdots-sdk']);
+  });
+
+  it('módulo envuelto en default (interop CJS)', () => {
+    const inst = store();
+    expect(resolveMmkv({ default: { createMMKV: () => inst } })).toBe(inst);
+  });
+
+  it('si crear la instancia lanza (módulo nativo sin enlazar) degrada a null', () => {
+    expect(resolveMmkv({ createMMKV: () => { throw new Error('not linked'); } })).toBeNull();
+  });
+
+  it('nada o algo raro → null', () => {
+    expect(resolveMmkv(undefined)).toBeNull();
+    expect(resolveMmkv(null)).toBeNull();
+    expect(resolveMmkv({})).toBeNull();
+    expect(resolveMmkv('x')).toBeNull();
+  });
+});
+
+describe('resolveDeviceInfo', () => {
+  it('el objeto default de react-native-device-info', () => {
+    expect(resolveDeviceInfo(fakeDeviceInfo)).toBe(fakeDeviceInfo);
+  });
+  it('el módulo con default', () => {
+    expect(resolveDeviceInfo({ default: fakeDeviceInfo })).toBe(fakeDeviceInfo);
+  });
+  it('nada → null', () => {
+    expect(resolveDeviceInfo(undefined)).toBeNull();
+    expect(resolveDeviceInfo({ foo: 1 })).toBeNull();
   });
 });

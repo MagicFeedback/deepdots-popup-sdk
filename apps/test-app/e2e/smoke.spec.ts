@@ -1,4 +1,5 @@
 import { test, expect, SDK } from './lab';
+import { hasBug, KNOWN_BUGS } from './regression/fixtures';
 
 /**
  * Smoke de la test app contra el SDK PUBLICADO (o la build local), una versión por ejecución.
@@ -111,16 +112,30 @@ test.describe(`SDK ${SDK} · multi-language`, () => {
 });
 
 test.describe(`SDK ${SDK} · known issues (host widgets)`, () => {
-  // Hallazgo de MF-3243: el contenedor del popup va con z-index 999999 y los widgets de chat de
-  // terceros (Intercom, Zendesk…) suelen ir en 2147483000. Un popup abajo a la derecha queda con
-  // la X debajo de la burbuja de chat y el usuario no puede cerrarlo.
-  // `test.fail()`: el día que el SDK lo arregle, este test se pondrá en rojo para quitar la marca.
+  // Hallazgo de MF-3243: el contenedor del popup iba con z-index 999999 y los widgets de chat de
+  // terceros (Intercom, Zendesk…) suelen ir en 2147483000. Un popup abajo a la derecha quedaba con
+  // la X debajo de la burbuja de chat y el usuario no podía cerrarlo. Arreglado en DD-1100
+  // (z-index 2147483647 y el contenedor al final del body): desde esa versión el test vigila que
+  // no vuelva; en las anteriores sigue marcado `test.fail()` como known issue.
+  //
+  // Determinista a propósito (10-nov): se espera al survey pintado y se pone la burbuja encima de
+  // la X, así que el resultado depende solo del z-index y del orden en el DOM.
   test('la burbuja de chat del host no tapa la X de un popup abajo a la derecha', async ({ lab, page }) => {
-    test.fail(true, 'known issue: popup z-index 999999 < host chat widget');
     await lab.open('/account', { scenario: 'help-click' });
+    test.fail(hasBug('chat-bubble-covers-x', await lab.sdkVersion()), `known issue: ${KNOWN_BUGS['chat-bubble-covers-x'].summary}`);
     await page.getByTestId('help-button').click();
     await lab.expectPopupShown('lab-help-click-es');
-    await page.locator('#deepdots-popup-container #dd-close').click({ timeout: 3_000 });
+    await expect(lab.popup.locator('.magicfeedback-container')).toBeVisible();
+    await expect(lab.popup.locator('.mf-spinner')).toBeHidden();
+    const close = page.locator('#deepdots-popup-container #dd-close');
+    const box = await close.boundingBox();
+    expect(box, 'la X del popup tiene caja').not.toBeNull();
+    await page.getByTestId('chat-bubble').evaluate((el, b) => {
+      const s = (el as HTMLElement).style;
+      s.right = `${Math.round(window.innerWidth - (b.x + b.width / 2) - 26)}px`;
+      s.bottom = `${Math.round(window.innerHeight - (b.y + b.height / 2) - 26)}px`;
+    }, box!);
+    await close.click({ timeout: 3_000 });
   });
 });
 

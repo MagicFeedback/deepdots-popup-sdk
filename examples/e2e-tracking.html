@@ -21,12 +21,15 @@
     const init = {
       debug: true,
       nodeEnv: 'development',
+      // Playwright pone navigator.webdriver: sin esto el SDK no llamaría a la API (DD-574).
+      allowAutomatedBrowsers: params.get('bot') !== '1',
     };
     // apiKey/userId opcionales vía query para los distintos casos del test
     if (params.get('apiKey')) init.apiKey = params.get('apiKey');
     if (params.get('userId')) init.userId = params.get('userId');
     // Canal de analytics real (POST /sdk/feedback) solo si el test lo pide; el test lo mockea.
-    if (params.get('analytics')) init.analytics = { publicKey: 'pub-e2e', integration: params.get('analytics') };
+    // En localhost el SDK no envía analytics salvo trackLocalhost (DD-540).
+    if (params.get('analytics')) { init.analytics = { publicKey: 'pub-e2e', integration: params.get('analytics') }; init.trackLocalhost = true; }
 
     sdk.init(init);
 

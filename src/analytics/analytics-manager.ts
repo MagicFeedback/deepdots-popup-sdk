@@ -61,6 +61,12 @@ export interface AnalyticsFlushMeta {
    * registro nuevo, igual que tras `sessionEnd`, pero sin POST.
    */
   resetSession?: boolean;
+  /**
+   * `true` cuando el lote puede ser lo último que salga de la sesión sin cerrarla (app a
+   * background en RN: la sesión queda suspendida). El sink lo guarda ANTES de enviarlo, como
+   * el lote de cierre, para reenviarlo en el arranque siguiente si el SO mata la app.
+   */
+  persist?: boolean;
 }
 
 /**
@@ -209,6 +215,11 @@ export class AnalyticsManager {
     }
   }
 
+  /** DD-828: vacía el buffer sin enviar nada (la app no recoge analytics). */
+  clear(): void {
+    this.events = [];
+  }
+
   /**
    * Olvida lo que pertenecía al usuario anterior (user attributes + métricas) al cambiar de
    * usuario. NO toca el buffer de eventos: el cierre de sesión ya lo vació con la identidad
@@ -220,8 +231,18 @@ export class AnalyticsManager {
   }
 
   /** Registra un evento de analítica (modelo GA: nombre + params). */
-  track(name: string, params?: Record<string, unknown>): void {
-    const current = this.getMiniService();
+  /**
+   * `options.miniService` replaces the active mini-service as the event's tag (null = no
+   * tag). For a page_view, which belongs to the mini-service active when its screen was
+   * entered, not when it is written (DD-674).
+   */
+  track(
+    name: string,
+    params?: Record<string, unknown>,
+    options?: { miniService?: string | null },
+  ): void {
+    const current =
+      options && 'miniService' in options ? options.miniService ?? null : this.getMiniService();
     const merged: Record<string, unknown> = {
       ...(current ? { mini_service: current } : {}),
       ...(params ?? {}),

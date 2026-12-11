@@ -104,15 +104,20 @@ async function startSdk(reason) {
     lab.log('sdk', 'loaded', `${version} · ${url}`);
 
     const sdk = new mod.DeepdotsPopups();
-    const apiKey = params.popups === 'live' ? DEV.popupsApiKey : 'sdk-lab-fixture';
+    const apiKey = params.popups === 'live' ? params.key || DEV.popupsApiKey : 'sdk-lab-fixture';
     const config = {
       apiKey,
       nodeEnv: 'development',
       debug: params.debug === '1',
       language: params.lang,
       geolocation: false,
+      // Playwright (e2e y visual) pone navigator.webdriver: sin esto el SDK no llamaría a la
+      // API (DD-574). Las versiones anteriores ignoran la opción.
+      allowAutomatedBrowsers: true,
     };
     if (params.user) config.userId = params.user;
+    if (params.email) config.contactAttributes = { email: params.email };
+    if (params.appearance) config.appearance = params.appearance;
     sdk.init(config);
     sdk.on('popup_shown', (e) => lab.log('event', 'popup_shown', pick(e)));
     sdk.on('popup_clicked', (e) => lab.log('event', 'popup_clicked', pick(e)));

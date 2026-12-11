@@ -301,6 +301,45 @@ describe('React Native: detección automática (paso 2)', () => {
     });
   });
 
+  describe('retraso del Admin (delaySeconds) en las señales detectadas', () => {
+    it('scroll: espera su delaySeconds antes de mostrarse', async () => {
+      const { sdk, shown } = await initRn([def({ triggers: [{ type: 'scroll', value: 50, delaySeconds: 0.03 }] })]);
+      sdk.setScreen('Article');
+      sdk.reportAutoScroll(60);
+      expect(shown).not.toHaveBeenCalled();
+      await wait(60);
+      expect(shown).toHaveBeenCalledTimes(1);
+    });
+
+    it('click: espera su delaySeconds antes de mostrarse', async () => {
+      const { sdk, shown } = await initRn([def({ triggers: [{ type: 'click', value: 'buy-button', delaySeconds: 0.03 }] })]);
+      sdk.triggerClick('buy-button');
+      expect(shown).not.toHaveBeenCalled();
+      await wait(60);
+      expect(shown).toHaveBeenCalledTimes(1);
+    });
+
+    it('un cambio de pantalla detectado por el ref cancela el popup que esperaba su retraso', async () => {
+      const { sdk, shown } = await initRn([def({ triggers: [{ type: 'click', value: 'buy-button', delaySeconds: 0.03 }] })]);
+      const nav = fakeNavigationRef({ name: 'Product' });
+      sdk.trackNavigation(nav);
+      sdk.triggerClick('buy-button');
+      nav.navigate('Cart');
+      await wait(60);
+      expect(shown).not.toHaveBeenCalled();
+    });
+
+    it('exit por pantalla: usa delaySeconds del Admin cuando value es 0', async () => {
+      const { sdk, shown } = await initRn([def({ triggers: [{ type: 'exit', value: 0, delaySeconds: 0.03 }], segments: { path: ['/Checkout'] } })]);
+      sdk.setScreen('Checkout');
+      sdk.setScreen('Home');
+      await wait(5);
+      expect(shown).not.toHaveBeenCalled();
+      await wait(60);
+      expect(shown).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('promesas rechazadas sin catch (Hermes)', () => {
     function fakeHermes() {
       let options: RejectionTrackingOptions | undefined;

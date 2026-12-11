@@ -27,6 +27,8 @@ Todo el run cabe en un enlace. La barra **Configure** los cambia y recarga.
 | `popups` | `fixture` · `live` | `fixture`: el service worker sirve `app/scenarios.json` (determinista). `live`: la config real de DEV. |
 | `fault` | `none` · `survey406` · `network` · `popups500` · `sdk-cdn` · `slow` · `popups-slow` · `popups-timeout` · `events500` · `survey-garbage` · `chunk` | Fallo inyectado en la red (ver «Fallos» abajo). |
 | `survey` | `dev` · `fixture` | `fixture`: la encuesta sale de `app/fixtures/surveys` y las respuestas se contestan en local. |
+| `style` | `` · `dark` · `dark-block` | Solo con `survey=fixture` (DD-248): Style del survey oscuro (`dark`) o claro con colores `dark` opcionales (`dark-block`). Ver `FIXTURE_STYLES` en `sw.js`. |
+| `appearance` | `` · `light` · `dark` · `system` | `init({ appearance })` (DD-241). Vacío = no se pasa. |
 | `pos` | vacío · `center` · `bottom` · `bottom-right` · … | Fuerza la posición de todos los popups del escenario. |
 | `init` | `once` · `twice` | `twice`: el host llama a `init()` + `autoLaunch()` dos veces (React StrictMode). |
 | `nav` | `history` · `silent` | `silent`: el router cambia la vista sin History API, así que el SDK no se entera de la navegación. |
@@ -34,6 +36,8 @@ Todo el run cabe en un enlace. La barra **Configure** los cambia y recarga.
 | `css` | `competing` · `clean` | `competing` añade CSS del host que compite con el del popup (`app/styles/competing.css`). |
 | `lang` | `es` · `en` | Idioma de la tienda y `language` del SDK. |
 | `user` | texto | `userId` del `init()`. Si se omite, el SDK usa su id anónimo. |
+| `email` | texto | `contactAttributes: { email }` del `init()` (exclusiones por email o dominio, DD-333). |
+| `key` | texto | Con `popups=live`, la clave pública de otra config de popups de DEV (por defecto «SDK Test App»). |
 | `debug` | `0` · `1` | `debug` del SDK. |
 
 **Reset** borra el `localStorage` (cooldowns, carrito, consentimiento) y recarga la página.
@@ -169,9 +173,10 @@ Si cambias `scenarios.json`, actualiza también esa config en el Admin Panel de 
 
 ## Hallazgos conocidos
 
-- **La burbuja de chat del host tapa la X de un popup abajo a la derecha.** El contenedor del
-  popup va con z-index 999999, y los widgets de chat suelen ir en 2147483000. Hay un test con
-  `test.fail()`.
+- **(Arreglado en DD-1100, tras 1.26.0.) La burbuja de chat del host tapaba la X de un popup abajo
+  a la derecha.** El contenedor del popup iba con z-index 999999 y los widgets de chat suelen ir en
+  2147483000. Ahora va con 2147483647 y se mueve al final del body al mostrarse. El test sigue
+  marcado `test.fail()` en las versiones anteriores (`KNOWN_BUGS['chat-bubble-covers-x']`).
 - **`h2 { … !important }` del host se cuela en el título del popup.** Se ve con `css=competing`;
   queda para la regresión visual (MF-3247).
 - **`segments.path` con hash (`/#/game`) no coincide si la URL lleva query antes del hash.** El

@@ -45,6 +45,15 @@ export const KNOWN_BUGS = {
     fixedIn: '1.17.2' as string | null,
     summary: 'otro popup que toca con uno abierto emite popup_shown + SHOWED y gasta su cooldown sin pintarse',
   },
+  'chat-bubble-covers-x': {
+    // DD-1100: arreglado en la siguiente release tras 1.26.0 (1.26.1 o 1.27.0, las dos cuentan).
+    fixedIn: '1.26.1' as string | null,
+    summary: 'el contenedor del popup iba con z-index 999999: la burbuja de chat del host (2147483000) tapaba la X de un popup abajo a la derecha',
+  },
+  'trigger-delay-ignored': {
+    fixedIn: '1.19.0' as string | null,
+    summary: 'el "Delay (seconds)" del Admin (trigger.delaySeconds) se ignora: el popup sale en cuanto salta el trigger',
+  },
 } as const;
 
 export type KnownBug = keyof typeof KNOWN_BUGS;

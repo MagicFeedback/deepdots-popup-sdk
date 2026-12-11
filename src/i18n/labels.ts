@@ -15,7 +15,9 @@ import type { PopupActions } from '../types';
 export type PopupLocale =
   | 'en' | 'es' | 'da' | 'no' | 'sv' | 'fi' | 'de' | 'fr' | 'pt' | 'ar' | 'bn' | 'zh-CN'
   // El resto de idiomas oficiales de la UE (DD-67).
-  | 'bg' | 'cs' | 'el' | 'et' | 'ga' | 'hr' | 'hu' | 'it' | 'lt' | 'lv' | 'mt' | 'nl' | 'pl' | 'ro' | 'sk' | 'sl';
+  | 'bg' | 'cs' | 'el' | 'et' | 'ga' | 'hr' | 'hu' | 'it' | 'lt' | 'lv' | 'mt' | 'nl' | 'pl' | 'ro' | 'sk' | 'sl'
+  // Catalán: no es oficial de la UE, se pidió en la review v2.2.29.
+  | 'ca';
 
 export interface PopupLabels {
   /** Acción principal: enviar la respuesta. */
@@ -32,6 +34,13 @@ export interface PopupLabels {
   question: string;
   /** Separador del contador de progreso ("of" en `Question 2 of 5`). */
   of: string;
+  /**
+   * Contador en modo "Answered questions" (DD-210, `style.progressMode: "completed"`):
+   * `{answered}` y `{total}` se sustituyen ("2 of 5 answered").
+   */
+  answeredOf: string;
+  /** Igual, sin total (surveys dinámicos, cuyo total es solo un máximo): "2 answered". */
+  answered: string;
   /** Distintivo de las preguntas de seguimiento dinámicas. */
   followUp: string;
   /** aria-label del botón de cerrar. */
@@ -56,6 +65,8 @@ const EN: PopupLabels = {
   back: 'Back',
   question: 'Question',
   of: 'of',
+  answeredOf: '{answered} of {total} answered',
+  answered: '{answered} answered',
   followUp: 'Follow-up',
   closeAria: 'Close popup',
   loadingAria: 'Loading survey',
@@ -73,6 +84,8 @@ const ES: PopupLabels = {
   back: 'Atrás',
   question: 'Pregunta',
   of: 'de',
+  answeredOf: '{answered} de {total} respondidas',
+  answered: '{answered} respondidas',
   followUp: 'Seguimiento',
   closeAria: 'Cerrar ventana emergente',
   loadingAria: 'Cargando encuesta',
@@ -90,6 +103,8 @@ const DA: PopupLabels = {
   back: 'Tilbage',
   question: 'Spørgsmål',
   of: 'af',
+  answeredOf: '{answered} af {total} besvaret',
+  answered: '{answered} besvaret',
   followUp: 'Opfølgning',
   closeAria: 'Luk pop op',
   loadingAria: 'Indlæser undersøgelse',
@@ -107,6 +122,8 @@ const NO: PopupLabels = {
   back: 'Tilbake',
   question: 'Spørsmål',
   of: 'av',
+  answeredOf: '{answered} av {total} besvart',
+  answered: '{answered} besvart',
   followUp: 'Oppfølging',
   closeAria: 'Lukk popup',
   loadingAria: 'Laster undersøkelse',
@@ -124,6 +141,8 @@ const SV: PopupLabels = {
   back: 'Tillbaka',
   question: 'Fråga',
   of: 'av',
+  answeredOf: '{answered} av {total} besvarade',
+  answered: '{answered} besvarade',
   followUp: 'Uppföljning',
   closeAria: 'Stäng popup',
   loadingAria: 'Laddar undersökning',
@@ -141,6 +160,8 @@ const FI: PopupLabels = {
   back: 'Takaisin',
   question: 'Kysymys',
   of: '/',
+  answeredOf: '{answered}/{total} vastattu',
+  answered: '{answered} vastattu',
   followUp: 'Jatkokysymys',
   closeAria: 'Sulje ponnahdusikkuna',
   loadingAria: 'Ladataan kyselyä',
@@ -158,6 +179,8 @@ const DE: PopupLabels = {
   back: 'Zurück',
   question: 'Frage',
   of: 'von',
+  answeredOf: '{answered} von {total} beantwortet',
+  answered: '{answered} beantwortet',
   followUp: 'Folgefrage',
   closeAria: 'Popup schließen',
   loadingAria: 'Umfrage wird geladen',
@@ -175,6 +198,8 @@ const FR: PopupLabels = {
   back: 'Retour',
   question: 'Question',
   of: 'sur',
+  answeredOf: '{answered} sur {total} répondues',
+  answered: '{answered} répondues',
   followUp: 'Question complémentaire',
   closeAria: 'Fermer la fenêtre',
   loadingAria: "Chargement de l'enquête",
@@ -192,6 +217,8 @@ const PT: PopupLabels = {
   back: 'Voltar',
   question: 'Pergunta',
   of: 'de',
+  answeredOf: '{answered} de {total} respondidas',
+  answered: '{answered} respondidas',
   followUp: 'Seguimento',
   closeAria: 'Fechar janela',
   loadingAria: 'A carregar questionário',
@@ -211,6 +238,8 @@ const AR: PopupLabels = {
   back: 'رجوع',
   question: 'سؤال',
   of: 'من',
+  answeredOf: 'تمت الإجابة على {answered} من {total}',
+  answered: 'تمت الإجابة على {answered}',
   followUp: 'سؤال متابعة',
   closeAria: 'إغلاق النافذة المنبثقة',
   loadingAria: 'جارٍ تحميل الاستبيان',
@@ -228,6 +257,8 @@ const BN: PopupLabels = {
   back: 'পিছনে',
   question: 'প্রশ্ন',
   of: '/',
+  answeredOf: '{total}টির মধ্যে {answered}টির উত্তর দেওয়া হয়েছে',
+  answered: '{answered}টির উত্তর দেওয়া হয়েছে',
   followUp: 'ফলো-আপ',
   closeAria: 'পপআপ বন্ধ করুন',
   loadingAria: 'জরিপ লোড হচ্ছে',
@@ -245,6 +276,8 @@ const ZH_CN: PopupLabels = {
   back: '返回',
   question: '问题',
   of: '/',
+  answeredOf: '已回答 {answered} / {total} 题',
+  answered: '已回答 {answered} 题',
   followUp: '追问',
   closeAria: '关闭弹窗',
   loadingAria: '正在加载问卷',
@@ -262,6 +295,8 @@ const BG: PopupLabels = {
   back: 'Назад',
   question: 'Въпрос',
   of: 'от',
+  answeredOf: 'Отговорени {answered} от {total}',
+  answered: 'Отговорени: {answered}',
   followUp: 'Допълнителен въпрос',
   closeAria: 'Затваряне на изскачащия прозорец',
   loadingAria: 'Анкетата се зарежда',
@@ -279,6 +314,8 @@ const CS: PopupLabels = {
   back: 'Zpět',
   question: 'Otázka',
   of: 'z',
+  answeredOf: 'Zodpovězeno {answered} z {total}',
+  answered: 'Zodpovězeno: {answered}',
   followUp: 'Doplňující otázka',
   closeAria: 'Zavřít vyskakovací okno',
   loadingAria: 'Načítání průzkumu',
@@ -296,6 +333,8 @@ const EL: PopupLabels = {
   back: 'Πίσω',
   question: 'Ερώτηση',
   of: 'από',
+  answeredOf: 'Απαντήθηκαν {answered} από {total}',
+  answered: 'Απαντήθηκαν: {answered}',
   followUp: 'Συμπληρωματική ερώτηση',
   closeAria: 'Κλείσιμο αναδυόμενου παραθύρου',
   loadingAria: 'Φόρτωση έρευνας',
@@ -313,6 +352,8 @@ const ET: PopupLabels = {
   back: 'Tagasi',
   question: 'Küsimus',
   of: '/',
+  answeredOf: 'Vastatud {answered}/{total}',
+  answered: 'Vastatud: {answered}',
   followUp: 'Täpsustav küsimus',
   closeAria: 'Sulge hüpikaken',
   loadingAria: 'Küsitluse laadimine',
@@ -330,6 +371,8 @@ const GA: PopupLabels = {
   back: 'Siar',
   question: 'Ceist',
   of: 'as',
+  answeredOf: '{answered} as {total} freagartha',
+  answered: '{answered} freagartha',
   followUp: 'Ceist leantach',
   closeAria: 'Dún an phreabfhuinneog',
   loadingAria: 'Suirbhé á lódáil',
@@ -347,6 +390,8 @@ const HR: PopupLabels = {
   back: 'Natrag',
   question: 'Pitanje',
   of: 'od',
+  answeredOf: 'Odgovoreno {answered} od {total}',
+  answered: 'Odgovoreno: {answered}',
   followUp: 'Dodatno pitanje',
   closeAria: 'Zatvori skočni prozor',
   loadingAria: 'Učitavanje ankete',
@@ -364,6 +409,8 @@ const HU: PopupLabels = {
   back: 'Vissza',
   question: 'Kérdés',
   of: '/',
+  answeredOf: '{answered} / {total} megválaszolva',
+  answered: '{answered} megválaszolva',
   followUp: 'Kiegészítő kérdés',
   closeAria: 'Felugró ablak bezárása',
   loadingAria: 'Kérdőív betöltése',
@@ -381,6 +428,8 @@ const IT: PopupLabels = {
   back: 'Indietro',
   question: 'Domanda',
   of: 'di',
+  answeredOf: '{answered} di {total} risposte',
+  answered: '{answered} risposte',
   followUp: 'Approfondimento',
   closeAria: 'Chiudi popup',
   loadingAria: 'Caricamento del sondaggio',
@@ -398,6 +447,8 @@ const LT: PopupLabels = {
   back: 'Atgal',
   question: 'Klausimas',
   of: 'iš',
+  answeredOf: 'Atsakyta {answered} iš {total}',
+  answered: 'Atsakyta: {answered}',
   followUp: 'Papildomas klausimas',
   closeAria: 'Uždaryti iššokantį langą',
   loadingAria: 'Įkeliama apklausa',
@@ -415,6 +466,8 @@ const LV: PopupLabels = {
   back: 'Atpakaļ',
   question: 'Jautājums',
   of: 'no',
+  answeredOf: 'Atbildēti {answered} no {total}',
+  answered: 'Atbildēti: {answered}',
   followUp: 'Papildjautājums',
   closeAria: 'Aizvērt uznirstošo logu',
   loadingAria: 'Notiek aptaujas ielāde',
@@ -432,6 +485,8 @@ const MT: PopupLabels = {
   back: 'Lura',
   question: 'Mistoqsija',
   of: 'minn',
+  answeredOf: '{answered} minn {total} imwieġba',
+  answered: '{answered} imwieġba',
   followUp: 'Mistoqsija ta\' segwitu',
   closeAria: 'Agħlaq il-popup',
   loadingAria: 'Qed jitgħabba l-istħarriġ',
@@ -449,6 +504,8 @@ const NL: PopupLabels = {
   back: 'Terug',
   question: 'Vraag',
   of: 'van',
+  answeredOf: '{answered} van {total} beantwoord',
+  answered: '{answered} beantwoord',
   followUp: 'Vervolgvraag',
   closeAria: 'Pop-up sluiten',
   loadingAria: 'Enquête wordt geladen',
@@ -466,6 +523,8 @@ const PL: PopupLabels = {
   back: 'Wstecz',
   question: 'Pytanie',
   of: 'z',
+  answeredOf: 'Odpowiedziano na {answered} z {total}',
+  answered: 'Odpowiedziano: {answered}',
   followUp: 'Pytanie uzupełniające',
   closeAria: 'Zamknij okno',
   loadingAria: 'Ładowanie ankiety',
@@ -483,6 +542,8 @@ const RO: PopupLabels = {
   back: 'Înapoi',
   question: 'Întrebarea',
   of: 'din',
+  answeredOf: '{answered} din {total} răspunse',
+  answered: '{answered} răspunse',
   followUp: 'Întrebare suplimentară',
   closeAria: 'Închideți fereastra pop-up',
   loadingAria: 'Se încarcă sondajul',
@@ -500,6 +561,8 @@ const SK: PopupLabels = {
   back: 'Späť',
   question: 'Otázka',
   of: 'z',
+  answeredOf: 'Zodpovedané {answered} z {total}',
+  answered: 'Zodpovedané: {answered}',
   followUp: 'Doplňujúca otázka',
   closeAria: 'Zavrieť vyskakovacie okno',
   loadingAria: 'Načítava sa prieskum',
@@ -517,6 +580,8 @@ const SL: PopupLabels = {
   back: 'Nazaj',
   question: 'Vprašanje',
   of: 'od',
+  answeredOf: 'Odgovorjeno {answered} od {total}',
+  answered: 'Odgovorjeno: {answered}',
   followUp: 'Dodatno vprašanje',
   closeAria: 'Zapri pojavno okno',
   loadingAria: 'Nalaganje ankete',
@@ -524,6 +589,25 @@ const SL: PopupLabels = {
   errorInvalidEmail: 'Vnesite veljaven e-poštni naslov.',
   errorSubmit: 'Pri pošiljanju je prišlo do napake. Poskusite znova ali zaprite okno.',
   errorLoad: 'Ankete ni bilo mogoče naložiti.',
+};
+
+const CA: PopupLabels = {
+  accept: 'Envia',
+  decline: 'Cancel·la',
+  start: "Comença l'enquesta",
+  complete: "Completa l'enquesta",
+  back: 'Enrere',
+  question: 'Pregunta',
+  of: 'de',
+  answeredOf: '{answered} de {total} respostes',
+  answered: '{answered} respostes',
+  followUp: 'Seguiment',
+  closeAria: 'Tanca la finestra emergent',
+  loadingAria: "S'està carregant l'enquesta",
+  errorRequired: 'Respon la pregunta obligatòria per continuar.',
+  errorInvalidEmail: 'Introdueix una adreça de correu electrònic vàlida.',
+  errorSubmit: "S'ha produït un error en enviar. Torna-ho a provar o tanca la finestra.",
+  errorLoad: "No s'ha pogut carregar l'enquesta.",
 };
 
 /** Tabla completa de traducciones, indexada por locale. */
@@ -556,6 +640,7 @@ export const LABELS: Record<PopupLocale, PopupLabels> = {
   ro: RO,
   sk: SK,
   sl: SL,
+  ca: CA,
 };
 
 /** Locales con traducción propia del SDK. */
@@ -567,6 +652,8 @@ export const SUPPORTED_LANGUAGES: PopupLocale[] = [
   // El resto de idiomas oficiales de la UE (DD-67), traducidos a máquina: pendientes de
   // revisión nativa.
   'bg', 'cs', 'el', 'et', 'ga', 'hr', 'hu', 'it', 'lt', 'lv', 'mt', 'nl', 'pl', 'ro', 'sk', 'sl',
+  // Catalán (no oficial de la UE).
+  'ca',
 ];
 
 /**
@@ -613,6 +700,7 @@ export function resolveLocale(lang?: string | null): PopupLocale {
     case 'ro': return 'ro';
     case 'sk': return 'sk';
     case 'sl': return 'sl';
+    case 'ca': return 'ca';
     default: return 'en';
   }
 }
@@ -709,5 +797,6 @@ export const RESOLVE_LOCALE_JS = `function ddResolveLocale(lang){
   if(p==='ro') return 'ro';
   if(p==='sk') return 'sk';
   if(p==='sl') return 'sl';
+  if(p==='ca') return 'ca';
   return 'en';
 }`;

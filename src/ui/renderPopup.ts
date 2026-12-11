@@ -1,10 +1,14 @@
+import { resolvePlacement } from './placement';
 import {DeepdotsEventType, PopupActions, PopupStyle, FormData} from '../types';
 import { buildSurveyIdentity } from '../tracking/tracking-manager';
 import type { PopupRenderOptions } from '../platform/renderer';
 import { buildFontFaceCss, buildFontFamilyValue } from './font';
 import { insertPopupLogo } from './logo';
 import { applySurveyPrimaryColor } from './surveyPalette';
+import { chromePalette, type ChromePalette } from './chromeContrast';
+import { chromeColors, resolveForcedMode, systemPrefersDark, type ColorMode, type StyleColors } from './appearance';
 import { setSurveyBusy } from './busy';
+import { progressView } from './progressView';
 import { sdkLog, sdkWarn, sdkError } from '../util/logger';
 import { directionFor, getLabels, resolveActionLabels } from '../i18n/labels';
 import { REVEAL_TIMEOUT_MS, revealWhenPainted as revealWhenImagesLoaded } from './reveal';
@@ -190,35 +194,24 @@ export async function renderPopup(
     // también en `ltr`, para no heredar la dirección de la página del host.
     let direction = directionFor(options?.language);
 
-    const isDark = style?.theme === 'dark';
-    const theme = {
-        popupBg:          isDark ? '#1e1e1e' : '#fff',
-        // El popup fija su propio fondo, así que debe fijar también el esquema de color.
-        // Sin esto los controles de formulario (input/textarea/select) caen al estilo por
-        // defecto del navegador: en un host con `prefers-color-scheme: dark` se pintan
-        // oscuros con texto blanco sobre el fondo claro del popup.
-        colorScheme:      isDark ? 'dark' : 'light',
-        textPrimary:      isDark ? '#f0f0f0' : '#111',
-        closeBtnHoverColor: isDark ? '#fff' : '#000000',
-        textMuted:        isDark ? '#9ca3af' : '#6b7280',
-        progressTrack:    isDark ? '#3f3f46' : '#e5e7eb',
-    };
+    // `theme` solo decide el fondo por defecto. Si el Style del survey trae `boxBackgroundColor`,
+    // al cargar se recalcula la paleta con la luminancia de ese fondo (`applyChromeContrast`).
+    // El popup fija su propio fondo, así que también fija `color-scheme`: sin esto los controles
+    // de formulario caen al estilo del navegador y en un host con `prefers-color-scheme: dark`
+    // se pintan oscuros con texto blanco sobre el fondo claro del popup.
+    // Claro/oscuro forzado por la app (DD-241): `system` = el del sistema al abrir. Sin él manda el
+    // Style (DD-247). La paleta inicial ya sale del modo, antes de que cargue el Style.
+    const appearance = options?.appearance;
+    let forcedMode: ColorMode | null = resolveForcedMode(appearance, systemPrefersDark());
+    let theme = chromePalette(chromeColors(null, style?.theme, forcedMode).dark);
 
-    const positionMap: Record<string, { justifyContent: string; alignItems: string; padding?: string; background: string }> = {
-        'center':       { justifyContent: 'center',     alignItems: 'center',                        background: 'rgba(0,0,0,0.5)' },
-        'bottom':       { justifyContent: 'center',     alignItems: 'flex-end',   padding: '16px',   background: 'transparent' },
-        'bottom-right': { justifyContent: 'flex-end',   alignItems: 'flex-end',   padding: '16px',   background: 'transparent' },
-        'bottom-left':  { justifyContent: 'flex-start', alignItems: 'flex-end',   padding: '16px',   background: 'transparent' },
-        'top':          { justifyContent: 'center',     alignItems: 'flex-start', padding: '16px',   background: 'transparent' },
-        'top-right':    { justifyContent: 'flex-end',   alignItems: 'flex-start', padding: '16px',   background: 'transparent' },
-        'top-left':     { justifyContent: 'flex-start', alignItems: 'flex-start', padding: '16px',   background: 'transparent' },
-    };
-    const pos = positionMap[style?.position ?? 'center'] ?? positionMap['center'];
-    // Sin velo (posiciones de esquina y de borde) el contenedor sigue cubriendo toda la
-    // pantalla para poder alinear la tarjeta, pero es transparente: no puede quedarse con los
-    // clics del host. Solo la tarjeta los recibe. Con velo (`center`) el popup es modal y
-    // tapar la página es lo esperado.
-    const passThrough = pos.background === 'transparent';
+    // Posición, tamaño y bloqueo (DD-334): misma resolución que el HTML del WebView de RN.
+    const pos = resolvePlacement(style);
+    // Sin velo el contenedor sigue cubriendo toda la pantalla para poder alinear la tarjeta,
+    // pero es transparente: no puede quedarse con los clics del host. Solo la tarjeta los
+    // recibe. Con velo (`center`, o `blockPage`) el popup es modal y tapar la página es lo
+    // esperado.
+    const passThrough = !pos.blocksPage;
 
     // Crear popup base
     const popup = document.createElement('div');
@@ -236,7 +229,7 @@ export async function renderPopup(
       border-radius: 8px;
       padding: 24px;
       box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-      max-width: 600px;
+      max-width: ${pos.cardMaxWidthPx}px;
       width: 90%;
       max-height: 90vh;
       min-height: 200px;
@@ -324,6 +317,8 @@ export async function renderPopup(
     let progressEnabled = options?.showProgressBar === true;
     let progressShowUnit = true;
     let progressUnit: 'percentage' | 'fraction' = 'fraction';
+    // DD-210: qué cuenta la barra (`style.progressMode`); cualquier otro valor = 'current'.
+    let progressMode: string = 'current';
 
     const progressEl = document.createElement('div');
     progressEl.id = 'dd-progress';
@@ -365,7 +360,8 @@ export async function renderPopup(
     function updateProgress(p: { progress?: number; total?: number; completed?: boolean; followup?: boolean }) {
         const total = typeof p.total === 'number' ? p.total : 0;
         const progress = typeof p.progress === 'number' ? p.progress : 0;
-        if (!progressEnabled || onStartPage || p.completed || total <= 1) {
+        const view = progressView({ progress, total, completed: p.completed, mode: progressMode, unit: progressUnit }, labels);
+        if (!progressEnabled || onStartPage || !view.visible) {
             progressEl.style.display = 'none';
             // Sin barra, el hueco cabecera→pregunta lo pone el contenido.
             containerContent.style.paddingTop = '16px';
@@ -374,22 +370,12 @@ export async function renderPopup(
         progressEl.style.display = 'flex';
         // Con barra, el hueco inferior ya lo pone el bloque de progreso: no duplicarlo.
         containerContent.style.paddingTop = '0';
-        // La barra usa el valor real (las follow-up suman +0.5 y avanzan media casilla); la
-        // etiqueta redondea hacia abajo, porque una follow-up es un paso DENTRO de la misma
-        // pregunta y no la siguiente.
-        const current = Math.min(total, Math.max(1, progress + 1));
-        const pct = Math.min(100, Math.max(0, (current / total) * 100));
-        progressBar.style.width = `${pct}%`;
-        const label = Math.min(total, Math.max(1, Math.floor(progress) + 1));
+        // Reglas en `progressView` (espejo de MagicSurvey y del SDK nativo).
+        progressBar.style.width = `${view.percent}%`;
         progressLabel.style.display = progressShowUnit ? 'block' : 'none';
-        if (progressUnit === 'percentage') {
-            progressCurrent.textContent = `${Math.round(pct)}%`;
-            progressTotal.textContent = '';
-        } else {
-            progressCurrent.textContent = `${labels.question} ${label}`;
-            progressTotal.textContent = ` ${labels.of} ${total}`;
-        }
-        progressFollowUp.style.display = p.followup ? 'inline-block' : 'none';
+        progressCurrent.textContent = view.current;
+        progressTotal.textContent = view.rest;
+        progressFollowUp.style.display = p.followup && !p.completed ? 'inline-block' : 'none';
     }
 
     ensureMagicFeedbackStyles(cspNonce);
@@ -497,6 +483,20 @@ export async function renderPopup(
       justify-content: center;
       text-align: center;
     `;
+    // Repinta el chrome con la paleta del fondo final. El fondo lo pone quien llama (el Style);
+    // la pantalla final (`done`) lee `theme` al crearse, así que basta con actualizarlo. El Back
+    // va antes de `buttonSecondaryColor`, que sigue mandando si la integración lo define.
+    const applyChromeContrast = (palette: ChromePalette) => {
+        theme = palette;
+        popup.style.colorScheme = palette.colorScheme;
+        titleEl.style.color = palette.textPrimary;
+        closeBtn.style.color = palette.textPrimary;
+        progressCurrent.style.color = palette.textPrimary;
+        progressTotal.style.color = palette.textMuted;
+        progressTrack.style.background = palette.progressTrack;
+        loadErrorEl.style.color = palette.textPrimary;
+        backButton.style.color = palette.textMuted;
+    };
     backButton.onmouseenter = () => {
         backButton.style.filter = 'brightness(0.9)';
     }
@@ -735,6 +735,12 @@ export async function renderPopup(
             done.style.cssText = `width:100%; text-align:center; padding:24px 0; color:${theme.textPrimary};`;
             main.insertBefore(done, errorHint);
         }
+        // El CSS del survey pinta los <p> con --mf-text-secondary, cuyo valor oscuro solo vale
+        // dentro de su contenedor; esta pantalla está fuera, así que en tarjeta oscura salía en
+        // gris claro de modo claro sobre fondo oscuro (DD-248). `theme` ya es la paleta final.
+        done.style.color = theme.textPrimary;
+        if (theme.colorScheme === 'dark') done.style.setProperty('--mf-text-secondary', theme.textPrimary);
+        else done.style.removeProperty('--mf-text-secondary');
         done.innerHTML = successMessageHtml || '<p>Thank you for your feedback!</p>';
         done.querySelectorAll('img').forEach((img) => {
             img.style.cssText = 'max-width:100%; height:auto; margin:0 auto 16px auto; display:block;';
@@ -777,7 +783,7 @@ export async function renderPopup(
     container.style.justifyContent = pos.justifyContent;
     container.style.alignItems = pos.alignItems;
     container.style.background = pos.background;
-    if (pos.padding) container.style.padding = pos.padding;
+    container.style.padding = pos.padding;
 
     // ── Apertura diferida ────────────────────────────────────────────────────────────────
     // El spinner de apertura es lo que el cliente reporta como mala sensación: medido, está
@@ -884,6 +890,48 @@ export async function renderPopup(
     if (surveySdkCss) ensureStyle('magicfeedback-sdk-styles', surveySdkCss, cspNonce);
     else ensureMagicFeedbackStyles(cspNonce);
 
+    // Colores del chrome según el Style, el `theme` y el modo de la app (DD-241). Botones y barra
+    // vuelven a sus valores de siempre cuando el modo ya no les da color (cambio de sistema en vivo).
+    const navDefaults = [submitButton, startButton, closeButton].map((b) => ({
+        b, background: b.style.background, border: b.style.border, color: b.style.color,
+    }));
+    const barDefault = { bar: progressBar.style.background, followUp: progressFollowUp.style.background };
+    let loadedStyle: StyleColors | null = null;
+    const applyAppearanceColors = (s: StyleColors | null) => {
+        const c = chromeColors(s, style?.theme, forcedMode);
+        popup.style.background = c.background;
+        applyChromeContrast(chromePalette(c.dark));
+        progressBar.style.background = c.loadingBar || barDefault.bar;
+        progressFollowUp.style.background = c.loadingBar || barDefault.followUp;
+        for (const d of navDefaults) {
+            d.b.style.background = c.primary || d.background;
+            d.b.style.border = c.primary ? 'none' : d.border;
+            d.b.style.color = c.primary ? c.onPrimary : d.color;
+        }
+        if (c.secondary) {
+            // Botón de texto: solo tiñe la etiqueta, sin recuperar fondo ni borde.
+            backButton.style.background = 'transparent';
+            backButton.style.color = c.secondary;
+            backButton.style.border = 'none';
+        }
+    };
+    if (forcedMode) applyAppearanceColors(null);
+    // `system`: el marco sigue al sistema con el popup abierto; el survey se queda con el modo con
+    // el que abrió (su paleta se fija al generarse).
+    if (appearance === 'system' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        try {
+            const mq = window.matchMedia('(prefers-color-scheme: dark)');
+            const onSchemeChange = () => {
+                if (!popup.isConnected) { mq.removeEventListener?.('change', onSchemeChange); return; }
+                forcedMode = mq.matches ? 'dark' : 'light';
+                applyAppearanceColors(loadedStyle);
+            };
+            mq.addEventListener?.('change', onSchemeChange);
+        } catch {
+            // sin matchMedia usable: el modo se queda el de la apertura
+        }
+    }
+
     try {
         if (!magicfeedback || typeof magicfeedback.form !== 'function') {
             sdkWarn('[MagicFeedback] form() no disponible. Fallback manual.');
@@ -915,6 +963,8 @@ export async function renderPopup(
             afterSubmitEvent?: (args: { error?: string, completed: boolean, progress: number, total: number, followup?: boolean }) => void;
             onBackEvent?: (args: { error?: string, progress: number, total: number, followup: boolean }) => void;
             autofocus?: 'always' | 'navigation' | false;
+            /** Paleta del survey (DD-238); las versiones sin la opción la ignoran. */
+            mode?: ColorMode;
         }
 
         const generateOptions: TypedGenerateOptions = {
@@ -932,6 +982,7 @@ export async function renderPopup(
             // quitado el `inert`. La apertura va aparte (ver autofocusOnOpen).
             autofocus: 'navigation',
         };
+        if (forcedMode) generateOptions.mode = forcedMode;
         generateOptions.onLoadedEvent = ({formData, lang, error}) => {
             if (error) {
                 showLoadError(error);
@@ -968,14 +1019,11 @@ export async function renderPopup(
                 if (options?.showProgressBar === undefined) progressEnabled = s.showProgressBar === true;
                 if (s.showProgressUnit !== undefined) progressShowUnit = s.showProgressUnit !== false;
                 if (s.progressUnit) progressUnit = s.progressUnit;
-                if (s.loadingBarColor) {
-                    progressBar.style.background = s.loadingBarColor;
-                    progressFollowUp.style.background = s.loadingBarColor;
-                }
-                // Fondo del contenedor popup
-                if (s.boxBackgroundColor) {
-                    popup.style.background = s.boxBackgroundColor;
-                }
+                if (s.progressMode) progressMode = s.progressMode;
+                // Fondo, textos, `color-scheme`, botones y barra: Style + theme + modo de la app
+                // (DD-247, DD-241). En oscuro, los colores opcionales `dark` del Style (DD-239).
+                loadedStyle = s as StyleColors;
+                applyAppearanceColors(loadedStyle);
                 // Alineación del contenido principal
                 if (s.contentAlign) {
                     // 'top' => start, 'center' => center
@@ -986,26 +1034,6 @@ export async function renderPopup(
                 // si la integración solo configura el del botón, el popup mezclaría el color de
                 // la marca con el gris azulado por defecto del paquete.
                 applySurveyPrimaryColor(popup, s);
-                if (s.buttonPrimaryColor) {
-                    submitButton.style.background = s.buttonPrimaryColor;
-                    submitButton.style.border = 'none';
-                    submitButton.style.color = '#fff';
-
-                    startButton.style.background = s.buttonPrimaryColor;
-                    startButton.style.border = 'none';
-                    startButton.style.color = '#fff';
-
-                    closeButton.style.background = s.buttonPrimaryColor;
-                    closeButton.style.border = 'none';
-                    closeButton.style.color = '#fff';
-                }
-                // Botón secundario (back) — outlined: fondo blanco, letra y borde del color secundario
-                if (s.buttonSecondaryColor) {
-                    // Botón de texto: solo tiñe la etiqueta, sin recuperar fondo ni borde.
-                    backButton.style.background = 'transparent';
-                    backButton.style.color = s.buttonSecondaryColor;
-                    backButton.style.border = 'none';
-                }
                 // El logo va encima de la barra de progreso, como hermano del header.
                 insertPopupLogo(popup, progressEl, s, 'deepdots-popup-logo');
 

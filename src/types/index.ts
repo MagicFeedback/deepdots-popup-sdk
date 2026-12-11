@@ -68,8 +68,17 @@ export interface DeepdotsRoute {
     params?: Record<string, unknown>;
 }
 
+export type { Appearance } from '../ui/appearance';
+import type { Appearance } from '../ui/appearance';
+
 export interface DeepdotsInitParams {
-    /** API key for authentication */
+    /**
+     * App key of your Analytics (Integrations › Analytics). One key for analytics, popups and
+     * contacts: with it you do not need `apiKey` nor `analytics`. If you also pass the old keys,
+     * they win.
+     */
+    key?: string;
+    /** Popup option key (old). Prefer `key`. */
     apiKey?: string;
     /** Node environment: 'development' or 'production' */
     nodeEnv?: 'development' | 'production';
@@ -83,7 +92,12 @@ export interface DeepdotsInitParams {
     trackingEnabled?: boolean;
     /** Host app version (for analytics device info / Technology #11). */
     appVersion?: string;
-    /** Injectable persistent storage (RN: adapter over AsyncStorage). If missing, uses localStorage/in-memory. */
+    /**
+     * Injectable persistent storage. It must be synchronous and write to disk at once (RN: MMKV,
+     * e.g. `mmkvStorage(mmkv)`): a fatal JS crash is saved here and sent on the next launch, and a
+     * write-behind adapter over AsyncStorage loses it when the process dies. If missing, uses
+     * localStorage, or memory in React Native (fatal crashes and the user id are then lost).
+     */
     storage?: KeyValueStorage;
     /** Platform used in the analytics envelope. Default is 'web'; in RN pass 'android'/'ios'. */
     platform?: 'web' | 'android' | 'ios';
@@ -128,6 +142,20 @@ export interface DeepdotsInitParams {
      * logged when `debug` is true.
      */
     analytics?: AnalyticsKeys;
+    /**
+     * Send analytics (events, crashes, page views) when the page runs on a local dev host
+     * (`localhost`, `*.localhost`, `127.x.x.x`, `0.0.0.0`, `::1`). Default `false`: there the
+     * analytics channel stays in dry-run, so local development does not land in your
+     * production project. Popups, surveys and answers work the same. Web only.
+     */
+    trackLocalhost?: boolean;
+    /**
+     * Run against the API also in crawlers and automated browsers (`navigator.webdriver`:
+     * Playwright, Selenium, Puppeteer). Default `false`: there the SDK makes no API call (no
+     * popups, no contact, no analytics), so bots never become contacts nor use a popup's daily
+     * viewer quota (DD-574). Set it to `true` only for your own end-to-end tests. Web only.
+     */
+    allowAutomatedBrowsers?: boolean;
     /**
      * Called when the analytics channel opens or closes a session (needs `analytics`), with the
      * id the Deepdots API stores as `sdkSessionId` on the feedback the session becomes: send it
@@ -176,6 +204,13 @@ export interface DeepdotsInitParams {
      */
     surveyCss?: string;
     /**
+     * Claro u oscuro desde la app (DD-241): `'system'` sigue al sistema (`prefers-color-scheme`),
+     * `'light'` / `'dark'` lo fuerzan. Sin él mandan los colores del Style del survey (un Style
+     * oscuro ya sale en oscuro). En oscuro se usan los colores opcionales `dark` del Style; el
+     * survey recibe el modo. Se cambia luego con `setAppearance()`. Paridad con nativo (DD-240).
+     */
+    appearance?: Appearance;
+    /**
      * Nonce de la Content-Security-Policy de la página, para hosts con una CSP estricta
      * (`style-src 'nonce-…'` sin `'unsafe-inline'`). El popup lo pone en cada `<style>` que
      * inyecta en el `<head>` (hoja del survey, spinner, responsive, `surveyCss`, `@font-face`);
@@ -207,6 +242,11 @@ export interface TriggerConfig {
     surveyId: string;
     /** Optional popup definition id (used to disambiguate repeated survey ids) */
     popupId?: string;
+    /**
+     * Seconds to wait once the trigger fires before showing the popup ("Delay" in the Admin).
+     * For `exit` it is the wait on the next route. 0 or missing = at once.
+     */
+    delaySeconds?: number;
 }
 
 /**
@@ -302,6 +342,11 @@ export interface PopupTriggerCondition {
 export interface PopupTrigger {
     type: PopupTriggerType;
     value: number | string; // seconds on page, scroll percentage, click id, or event name
+    /**
+     * "Delay (seconds)" in the Admin: wait this long after the trigger fires before showing the
+     * popup. 0 or missing = at once. For `exit` the Admin stores the delay here and `value` is 0.
+     */
+    delaySeconds?: number;
 }
 
 /** Accept action (open survey) */
@@ -351,6 +396,16 @@ export interface PopupFont {
 export interface PopupStyle {
     theme: 'light' | 'dark';
     position: 'bottom' | 'bottom-right' | 'bottom-left' | 'top' | 'top-right' | 'top-left' | 'center';
+    /**
+     * Card size (DD-334). `regular` (default) is up to 600px wide; `small` up to 360px, for one
+     * short question that should not cover the page.
+     */
+    size?: 'small' | 'regular';
+    /**
+     * Cover the page with a backdrop and keep the clicks while the popup is open (DD-334).
+     * Default `false`. Ignored for `center`, which always blocks the page.
+     */
+    blockPage?: boolean;
     /** @deprecated Not used by the SDK; kept only for API compatibility */
     imageUrl?: string | null;
     /** Fuente personalizada. Si falta, se mantiene el comportamiento actual. */
@@ -432,6 +487,10 @@ export interface FormStyle
     showProgressBar: boolean;
     showProgressUnit: boolean;
     progressUnit: 'percentage' | 'fraction';
+    /** Qué cuenta la barra (DD-210): la pregunta actual (por defecto) o las respondidas. */
+    progressMode?: 'current' | 'completed';
+    /** Colores opcionales para modo oscuro (DD-239), mismas claves que los claros. */
+    dark?: Partial<Pick<FormStyle, 'backgroundColor' | 'boxBackgroundColor' | 'buttonPrimaryColor' | 'buttonSecondaryColor' | 'buttonOnTopColor' | 'loadingBarColor' | 'logo'>> | null;
 }
 
 

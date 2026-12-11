@@ -1,3 +1,6 @@
+import { currentHostname, isDevOrTestHost, isLocalDevHost } from './local-dev-host';
+import { resolveAppKey } from '../config/app-key';
+import { normalizeAppearance, type Appearance } from '../ui/appearance';
 import {
     DeepdotsConfig,
     TriggerConfig,
@@ -21,7 +24,7 @@ import {
 } from '../types';
 // renderPopup se carga de forma PEREZOSA (dynamic import) para no arrastrar
 // `@magicfeedback/native` (browser) ni el CSS al importar el SDK en entornos sin DOM (React Native).
-import { setupTrigger } from '../triggers';
+import { setupTrigger, type TriggerDisposer } from '../triggers';
 import { resolveEnvironment } from '../config/env';
 import { PopupRenderer, createDefaultRenderer } from '../platform/renderer';
 import { TrackingManager, createDefaultStorage, type KeyValueStorage } from '../tracking/tracking-manager';
@@ -34,7 +37,7 @@ import {
     writeSuspendedSession,
 } from '../analytics/suspended-session';
 import { NavigationObserver, screenPath } from '../tracking/navigation-observer';
-import { collectDeviceInfo } from '../analytics/device-info';
+import { collectDeviceInfo, isAutomatedBrowser } from '../analytics/device-info';
 import { readCachedGeo, writeCachedGeo, fetchGeo } from '../analytics/geo-info';
 import { resolveLanguage } from '../analytics/language';
 import { EngagementTracker } from '../analytics/engagement-tracker';
@@ -46,6 +49,13 @@ import { getReactNativePlatform, resolveBackgroundTask, type ReactNativePlatform
 import { buildMessageParams, MessageGuard, type MessageStage, type TrackMessageOptions } from '../analytics/messaging';
 
 const EXIT_QUEUE_STORAGE_KEY = '__deepdots_exit_popup_queue__';
+/**
+ * DD-828: el interruptor "Collect analytics" de la app llega en esta cabecera del
+ * `GET /sdk/{apiKey}/popups` (`true` | `false`; sin cabecera = API anterior = on).
+ */
+export const COLLECT_ANALYTICS_HEADER = 'X-Deepdots-Collect-Analytics';
+/** DD-828: último valor `false` visto, para no enviar nada en el arranque siguiente. */
+const COLLECT_ANALYTICS_STORAGE_KEY = 'deepdots_collect_analytics_off';
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const ANALYTICS_MAX_BATCH_SIZE = 20;
 const ANALYTICS_FLUSH_INTERVAL_MS = 30_000;
@@ -78,17 +88,34 @@ const ANALYTICS_SESSION_DISCARD_MS = ANALYTICS_SERVER_IDLE_MS - 10 * 60_000;
  * el backend ya montó la partiría en dos feedbacks. Mantener en sincronía.
  */
 const ANALYTICS_RESUME_WINDOW_MS = 60_000;
+/**
+ * React Native: una app que vuelve de background dentro de este tiempo SIGUE en la misma
+ * sesión, en vez de abrir otra. Salir a firmar en otra app y volver, o mirar una notificación,
+ * es la misma visita: en una app en producción (nov-2026) un tercio de las sesiones eran una
+ * vuelta en menos de 2 min. Por debajo del margen con el que el backend cierra una sesión
+ * suspendida (Run_Jobs `incomplete-surveys`, `SUSPEND_GRACE_MINUTES`, 8 min desde el
+ * 11-nov-2026): reanudar una sesión que el backend ya cerró la partiría en dos feedbacks.
+ * Mantener en sincronía.
+ */
+const ANALYTICS_BACKGROUND_RESUME_WINDOW_MS = 5 * 60_000;
 /** Namespace reservado para los eventos que emite el propio SDK (page_view, message, mini_service…). */
 const RESERVED_EVENT_PREFIX = 'deepdots_';
 /** Prefijo que se antepone a los eventos custom del host para poder identificarlos frente a los reservados. */
 const CUSTOM_EVENT_PREFIX = 'deepdots_event_';
 /** Techo del buffer de disparos recibidos mientras se cargan las definiciones (descarta los más viejos). */
 export const MAX_PENDING_TRIGGERS = 20;
+/**
+ * DD-561: how long the popups GET waits for the contact POST sent by `init({ contactAttributes })`.
+ * The server applies the exclusions by email, domain and attribute (DD-333) from the contact, so
+ * on a user's first page the GET has to go after the POST. Never longer than this: a slow or
+ * failed POST must not block the popups.
+ */
+export const CONTACT_SYNC_TIMEOUT_MS = 1500;
 
 /** Disparo del host recibido antes de que lleguen las definiciones de popups. */
 type PendingTrigger =
     | { kind: 'event'; name: string }
-    | { kind: 'survey'; surveyId: string; popupId?: string }
+    | { kind: 'survey'; surveyId: string; popupId?: string; delaySeconds?: number }
     | { kind: 'scroll'; percentage: number }
     | { kind: 'click'; targetId: string };
 
@@ -100,6 +127,28 @@ export interface NavigationRefLike {
     getCurrentRoute(): { name: string; params?: object } | undefined | null;
     addListener?(type: string, callback: () => void): (() => void) | void;
     isReady?(): boolean;
+}
+
+
+/**
+ * Popup cuyo trigger ya saltó y espera su "Delay (seconds)" del Admin. Vive solo en memoria
+ * (a diferencia de la cola de exit, no sobrevive a una recarga). Lo cancela cambiar de
+ * pantalla/ruta o que la app pase a background; al vencer se vuelve a evaluar.
+ */
+interface DelayedPopup {
+    popupId: string;
+    timer: ReturnType<typeof setTimeout>;
+    /** Cuándo saltó el trigger: si el popup se mostró después por otra vía, se descarta. */
+    firedAt: number;
+    /** Ruta (web) y pantalla (`setScreen`, React Native) en las que saltó. */
+    href: string;
+    screen: string | null;
+}
+
+/** "Delay (seconds)" del Admin → ms. Negativo, NaN o ausente = 0 (al momento). */
+export function triggerDelayMs(delaySeconds: unknown): number {
+    const n = typeof delaySeconds === 'number' ? delaySeconds : Number(delaySeconds);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : 0;
 }
 
 interface DeferredExitPopup {
@@ -145,6 +194,12 @@ export class DeepdotsPopups {
     private awaitingPopups = false;
     private pendingTriggers: PendingTrigger[] = [];
     private pendingAutoLaunch = false;
+    /** El auto-launch ya montó sus listeners (no se pueden desmontar). */
+    private triggersStarted = false;
+    /** What undoes each trigger startTriggers() set up (see stopTriggers). */
+    private triggerDisposers: TriggerDisposer[] = [];
+    /** Generación de la carga de popups en vuelo: una respuesta de otra se descarta (DD-714). */
+    private popupsGeneration = 0;
 
     // Estado que alimenta las reglas de redisplay. Copia de trabajo en memoria; la fuente
     // duradera es el storage (`popup-state-store`), rehidratada en `init()` — sin eso, una
@@ -175,6 +230,10 @@ export class DeepdotsPopups {
     private pendingScreen: { name: string } | { route: DeepdotsRoute } | null = null;
     /** Popups de scroll ya disparados en la pantalla actual (uno por pantalla). */
     private scrollFired = new Set<string>();
+    /** Popups esperando su `delaySeconds` (uno por popup). */
+    private delayedPopups = new Map<string, DelayedPopup>();
+    /** Última pantalla de `setScreen` (React Native). */
+    private currentScreen: string | null = null;
 
     private baseUrl: string = '';
     private env: 'production' | 'development' = 'production';
@@ -185,6 +244,8 @@ export class DeepdotsPopups {
     /** CSS del host inyectado al final de los estilos del popup. */
     private surveyCss: string | undefined = undefined;
     private cspNonce: string | undefined = undefined;
+    /** Claro/oscuro de la app (DD-241). undefined = mandan los colores del Style. */
+    private appearance: Appearance | undefined = undefined;
 
     /** Identidad + sesión (Fase 1 tracking). Null hasta init(). */
     private tracking: TrackingManager | null = null;
@@ -208,6 +269,8 @@ export class DeepdotsPopups {
     private engagement: EngagementTracker | null = null;
     /** Atributos internos del usuario identificado → POST /sdk/popups/contact. Null si no hay userId. */
     private contact: ContactManager | null = null;
+    /** DD-561: contact POST of `init()`, awaited (with a cap) by the popups GET. Null if none. */
+    private contactSync: Promise<unknown> | null = null;
     /** Storage resuelto en init() (inyectado por el host o localStorage). Reusado al cambiar de usuario. */
     private storage: KeyValueStorage | null = null;
     /** Marca si ya se inició la navegación manual (setScreen) — para RN sin History API. */
@@ -222,13 +285,15 @@ export class DeepdotsPopups {
     private lastEngagementAt = 0;
     /** Cuándo se ocultó la pestaña por última vez (ms epoch); null si está visible. */
     private hiddenAt: number | null = null;
+    /** `init({ autoTrack: { errors } })`: captura automática de errores. Activa por defecto. */
+    private autoTrackErrors = true;
     /** Suscripción automática a AppState (React Native, `autoTrack.lifecycle`). */
     private appStateSubscription: { remove: () => void } | void = undefined;
     /**
      * Sesión suspendida por un `pagehide` (ms epoch y `deepdots_user_id`); null si no hay.
      * `openSession` la reanuda si sigue a tiempo (ver ANALYTICS_RESUME_WINDOW_MS).
      */
-    private suspended: { at: number; userId: string | null } | null = null;
+    private suspended: { at: number; userId: string | null; windowMs: number } | null = null;
     /** Integración de analytics del init: la sesión suspendida solo la hereda la misma. */
     private analyticsIntegration: string | undefined = undefined;
     /**
@@ -236,10 +301,23 @@ export class DeepdotsPopups {
      * verdad para el context de analytics Y para la segmentación por idioma de los popups.
      */
     private language: string | undefined = undefined;
+    /** DD-574: init() en un crawler o navegador automatizado: el SDK no llama a la API. */
+    private automatedBrowser = false;
     /** `geolocation` del init: si es false no se usa ni la caché ni el lookup. */
     private geoEnabled = true;
     /** Solo se consulta a terceros si el país/ciudad se va a enviar (analytics configurado). */
     private geoWanted = false;
+    /**
+     * DD-828: interruptor "Collect analytics" de la app.
+     *  - `on`: se envía como siempre (también sin apiKey o con una API sin la cabecera).
+     *  - `unknown`: el GET de popups aún no respondió; se registra y se envía con normalidad
+     *    (el primer flush periódico llega después del GET).
+     *  - `cached-off`: la última vez estaba apagado; se registra pero no se envía nada hasta
+     *    que el GET confirme. Si dice `true`, sale lo acumulado; si `false`, se tira.
+     *  - `off`: confirmado apagado: no se registra ni se envía nada (popups, respuestas y
+     *    contacts siguen igual). Los eventos del host son no-op.
+     */
+    private collectAnalytics: 'unknown' | 'on' | 'cached-off' | 'off' = 'unknown';
     /** Evita más de un lookup por instancia (el consentimiento puede ir y venir). */
     private geoLookupStarted = false;
 
@@ -260,6 +338,9 @@ export class DeepdotsPopups {
             return;
         }
 
+        // DD-592: `key` (la clave de la app) rellena apiKey y analytics si el host no los pasa.
+        config = resolveAppKey(config);
+
         // React Native (la entrada `index.native` registró la plataforma): sin `platform`
         // explícito, el de `Platform.OS`. Antes un host RN que no lo pasaba salía como 'web'.
         const rn = getReactNativePlatform();
@@ -267,6 +348,27 @@ export class DeepdotsPopups {
             config = { ...config, platform: rn.os };
         }
 
+        // DD-574: en un crawler o un navegador automatizado (`navigator.webdriver`) el SDK no
+        // llama a la API: ni GET de popups, ni POST de contact, ni analytics. Así un bot no se
+        // convierte en contact ni gasta el cupo diario de un popup. El resto del SDK funciona
+        // igual (sin popups), para no romper la web del host. `allowAutomatedBrowsers` para e2e.
+        // En hosts de desarrollo o test (isDevOrTestHost) no se bloquea: ahí un navegador
+        // automatizado es un e2e (el nuestro, o el de Holte en *.holte.test), como en la API.
+        this.automatedBrowser =
+            !config.allowAutomatedBrowsers &&
+            (config.platform ?? 'web') === 'web' &&
+            !isDevOrTestHost(currentHostname()) &&
+            isAutomatedBrowser();
+        if (this.automatedBrowser) {
+            this.log('automated browser (bot or webdriver): no API calls');
+            config = {
+                ...config,
+                apiKey: undefined,
+                analytics: undefined,
+                contactAttributes: undefined,
+                geolocation: false,
+            };
+        }
         this.autoTrack = config.autoTrack ?? {};
         this.screenNameFn = config.screenName;
         this.platformName = config.platform;
@@ -279,7 +381,9 @@ export class DeepdotsPopups {
         this.showProgressBar = config.showProgressBar;
         this.surveyCss = config.surveyCss;
         this.cspNonce = config.cspNonce;
+        this.appearance = normalizeAppearance(config.appearance);
         this.onFeedbackSession = config.onFeedbackSession;
+        this.autoTrackErrors = config.autoTrack?.errors !== false;
 
         this.config = {
             apiKey: config.apiKey || undefined,
@@ -291,6 +395,11 @@ export class DeepdotsPopups {
         // (respuesta de POST /sdk/popups) y se cachea — el SDK no genera ni expira sesiones.
         const storage = config.storage ?? createDefaultStorage();
         this.storage = storage;
+        this.collectAnalytics = !config.apiKey
+            ? 'on'
+            : readCollectAnalyticsOff(storage, config.apiKey)
+              ? 'cached-off'
+              : 'unknown';
         this.loadPopupState(storage);
         this.tracking = new TrackingManager({
             storage,
@@ -309,29 +418,37 @@ export class DeepdotsPopups {
                 userId,
                 post: (body) => this.postContact(body),
             });
-            // Atributos de contact pasados en init: envío fire-and-forget (solo si cambiaron).
+            // Atributos de contact pasados en init (solo se envían si cambiaron). El GET de popups
+            // espera a este envío (DD-561, máx. CONTACT_SYNC_TIMEOUT_MS) para que las exclusiones
+            // por email, dominio o atributo apliquen ya en la primera página.
             if (config.contactAttributes) {
-                void this.setContactAttributes(config.contactAttributes);
+                this.contactSync = this.setContactAttributes(config.contactAttributes);
             }
         }
         this.log('tracking · user_id:', this.tracking.getUserId(), '· new_user:', this.tracking.isNewUser(), '· enabled:', this.tracking.isTrackingEnabled());
 
         // Recarga en la misma pestaña: la sesión que suspendió el `pagehide` sigue abierta en el
         // backend. Se recoge aquí para que el sink siga en ese registro desde el primer lote.
-        this.analyticsIntegration = config.analytics?.integration;
+        // En localhost el canal de analytics queda en dry-run salvo `trackLocalhost` (DD-540).
+        const localDev = (config.platform ?? 'web') === 'web' && !config.trackLocalhost && isLocalDevHost(currentHostname());
+        const analyticsKeys = localDev ? undefined : config.analytics;
+        if (localDev && config.analytics) {
+            this.log('analytics · localhost: no se envía (trackLocalhost: true para enviar)');
+        }
+        this.analyticsIntegration = analyticsKeys?.integration;
         const resumable = this.readResumableSession();
         if (resumable) {
             this.analyticsFeedbackSessionId = resumable.sessionId;
-            this.suspended = { at: resumable.at, userId: resumable.userId };
+            this.suspended = { at: resumable.at, userId: resumable.userId, windowMs: ANALYTICS_RESUME_WINDOW_MS };
         }
 
         // Analytics: se envía como Feedback a la integración (`POST /sdk/feedback`) si se
         // pasan claves en init.analytics; si no, queda en dry-run: no envía nada y el payload
         // solo se pinta con `debug`, para no ensuciar la consola de la web del host en producción.
-        const analyticsSink = config.analytics
+        const analyticsSink = analyticsKeys
             ? createFeedbackSink({
                   baseUrl: this.baseUrl,
-                  keys: config.analytics,
+                  keys: analyticsKeys,
                   log: (...a) => this.log(...a),
                   initialSessionId: resumable?.sessionId,
                   // En móvil (RN) la app puede morir con el lote de cierre sin entregar: se
@@ -379,13 +496,22 @@ export class DeepdotsPopups {
         this.installCrashHandlers();
         // Geolocalización por IP: ver `resolveGeo()` para cuándo se consulta a terceros.
         this.geoEnabled = config.geolocation ?? true;
-        this.geoWanted = this.geoEnabled && !!config.analytics;
+        this.geoWanted = this.geoEnabled && !!analyticsKeys;
         this.resolveGeo();
         // Fase 2: navegación → eventos page_view por el canal de analytics.
-        this.navObserver = new NavigationObserver();
-        this.navObserver.onVisit((v) =>
-            this.track('deepdots_page_view', { screen: v.screen, path: v.path, duration_seconds: v.durationSeconds })
-        );
+        // The page_view is written when the screen is left, but belongs to the mini-service
+        // active when it was entered: the host may enter or leave one just before `setScreen`
+        // (Expo Router runs the screen's effects first), DD-674.
+        this.navObserver = new NavigationObserver({
+            miniService: () => this.analytics?.getMiniService() ?? null,
+        });
+        this.navObserver.onVisit((v) => {
+            if (!this.tracking?.isTrackingEnabled()) return;
+            if (this.collectAnalytics === 'off') return;
+            const params = { screen: v.screen, path: v.path, duration_seconds: v.durationSeconds };
+            this.analytics?.track('deepdots_page_view', params, { miniService: v.miniService ?? null });
+            this.log('analytics · track:', 'deepdots_page_view', params);
+        });
         this.navObserver.install();
         // Engagement time (#8): cuenta tiempo activo en primer plano.
         // No arranca aquí: lo hace `openSession`, y solo con la pestaña visible.
@@ -415,9 +541,30 @@ export class DeepdotsPopups {
 
         // Los popups SIEMPRE se reciben de la API (no se definen en init). Sin apiKey no hay
         // GET que esperar, así que tampoco se guardan disparos.
-        this.awaitingPopups = Boolean(this.config.apiKey && this.baseUrl);
+        this.loadPopups();
+    }
+
+    /**
+     * Baja las definiciones (`GET /sdk/{apiKey}/popups` con el userId de AHORA) y las carga. Lo
+     * llaman `init()` y `setUserId()` (DD-714): el GET es el que crea en el backend las sesiones
+     * del contact, y sin ellas el SHOWED / PARTIAL / COMPLETED del usuario recién identificado
+     * daba 406 "Popup session not found" y no se guardaba ninguna impresión. Mientras está en
+     * vuelo los disparos se guardan; la respuesta de una carga anterior se descarta.
+     */
+    private loadPopups(): void {
+        // Sin apiKey no hay GET que esperar, así que tampoco se guardan disparos.
+        this.awaitingPopups = Boolean(this.config?.apiKey && this.baseUrl);
+        const generation = ++this.popupsGeneration;
         this.fetchPopupsFromServer().then((defs) => {
-            if (!defs) this.dropPendingTriggers();
+            if (generation !== this.popupsGeneration) {
+                this.debug('Stale popups response ignored');
+                return;
+            }
+            if (!defs) {
+                this.dropPendingTriggers();
+                // Recarga fallida tras setUserId: se quedan las definiciones que ya había.
+                if (this.popupsLoaded) return;
+            }
             this.popupDefinitions = this.validatePopupDefinitions(defs ?? []);
             this.popupsLoaded = true;
             this.log('Popups loaded from API', this.popupDefinitions);
@@ -425,9 +572,13 @@ export class DeepdotsPopups {
             // apertura (en navegador, el chunk de renderPopup). Un host sin popups no descarga
             // nada.
             if (this.popupDefinitions.length) this.renderer.preload?.();
-            this.configureTriggersFromDefinitions();
+            // Los listeners de time/scroll/exit/click no se pueden quitar: tras un setUserId con
+            // el auto-launch ya en marcha no se vuelven a montar (se duplicarían). Los que
+            // apuntan a un popup que ya no está en la lista no muestran nada.
+            if (!this.triggersStarted) this.configureTriggersFromDefinitions();
             this.processDeferredExitQueue();
             if (this.pendingAutoLaunch) {
+                this.pendingAutoLaunch = false;
                 this.startTriggers();
             }
             this.replayPendingTriggers();
@@ -483,6 +634,7 @@ export class DeepdotsPopups {
     /** Registra un evento de analítica (modelo GA: nombre + params). No-op si tracking off. */
     track(name: string, params?: Record<string, unknown>): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        if (this.collectAnalytics === 'off') return;
         // Los eventos del SDK ya van en el namespace `deepdots_`; los custom del host se
         // prefijan con `deepdots_event_` para poder distinguirlos en analítica.
         const eventName = name.startsWith(RESERVED_EVENT_PREFIX) ? name : `${CUSTOM_EVENT_PREFIX}${name}`;
@@ -493,6 +645,7 @@ export class DeepdotsPopups {
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
     setUserAttributes(attributes: Record<string, string | number | boolean>): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        if (this.collectAnalytics === 'off') return;
         this.analytics?.setUserAttributes(attributes);
     }
 
@@ -502,6 +655,7 @@ export class DeepdotsPopups {
      */
     setMetric(key: string, value: string | number | boolean): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        if (this.collectAnalytics === 'off') return;
         this.analytics?.setMetric(key, value);
         this.log('analytics · setMetric:', key, value);
     }
@@ -531,7 +685,7 @@ export class DeepdotsPopups {
         if (!this.crashReporter || !this.tracking?.isTrackingEnabled()) return;
         // `autoTrack.errors: false` apaga lo automático; el ErrorUtils que pase el host a mano
         // (`installReactNativeCrashHandler`) se engancha igual.
-        const auto = this.autoTrack.errors !== false;
+        const auto = this.autoTrackErrors;
         if (auto) this.crashReporter.install();
         const errorUtils = this.rnErrorUtils
             ?? (auto ? (globalThis as { ErrorUtils?: ReactNativeErrorUtils }).ErrorUtils : undefined);
@@ -743,6 +897,10 @@ export class DeepdotsPopups {
 
     private applyScreen(name: string): void {
         if (typeof name !== 'string' || !name.trim()) return;
+        const screen = name.trim();
+        // Un popup esperando su retraso pertenece a la pantalla en la que saltó el trigger.
+        this.cancelDelayedPopups('screen change', (entry) => entry.screen !== screen);
+        this.currentScreen = screen;
         if (!this.navObserver) {
             this.pendingScreen = { name };
             return;
@@ -767,8 +925,13 @@ export class DeepdotsPopups {
         this.popupDefinitions.forEach((def) => {
             const exit = def.triggers.find((trigger) => trigger.type === 'exit');
             if (!exit) return;
-            const seconds = Number(exit.value);
-            this.queueExitPopup(def.surveyId, Number.isFinite(seconds) ? Math.max(0, seconds) : 0, previousPath, def.id);
+            // Igual que el exit web: el Admin guarda el retraso en `delaySeconds`; los popups de
+            // antes de ese campo lo llevaban en `value`.
+            const fromValue = Number(exit.value);
+            const seconds = triggerDelayMs(exit.delaySeconds) > 0
+                ? triggerDelayMs(exit.delaySeconds) / 1000
+                : Number.isFinite(fromValue) ? Math.max(0, fromValue) : 0;
+            this.queueExitPopup(def.surveyId, seconds, previousPath, def.id);
         });
     }
 
@@ -788,7 +951,8 @@ export class DeepdotsPopups {
             && this.shouldShow(def));
         if (!matched) return;
         this.scrollFired.add(matched.id);
-        this.showDefinition(matched);
+        const trigger = matched.triggers.find((t) => t.type === 'scroll');
+        this.showAfterDelay(matched, trigger?.delaySeconds);
     }
 
     private evaluateClick(targetId: string): void {
@@ -806,24 +970,33 @@ export class DeepdotsPopups {
             this.debug('No eligible click popup', normalized);
             return;
         }
-        this.showDefinition(matched);
+        const trigger = matched.triggers.find((t) => t.type === 'click' && String(t.value ?? '').trim() === normalized);
+        this.showAfterDelay(matched, trigger?.delaySeconds);
     }
 
-    /** App a foreground (RN: AppState 'active'): reanuda el engagement time y abre sesión nueva. */
+    /**
+     * App a foreground (RN: AppState 'active'): reanuda el engagement time. Si la app estuvo en
+     * background menos de ANALYTICS_BACKGROUND_RESUME_WINDOW_MS sigue en la misma sesión
+     * (`deepdots_session_resume`); si no, abre una nueva (`session_start` `foreground`).
+     */
     onForeground(): void {
         this.engagement?.resume();
         this.openSession('foreground');
     }
 
     /**
-     * App a background (RN: AppState 'background'): FIN DE SESIÓN. Cierra pantalla actual
-     * (page_view), mini-services (mini_service_exit), emite engagement + `session_end` y
-     * envía el último lote con `completed:true`.
-     *
-     * Es la única señal disponible en móvil: el kill de la app (swipe) NO da callback.
+     * App a background (RN: AppState 'background'): SUSPENDE la sesión. Cierra la pantalla
+     * actual (page_view), los mini-services (mini_service_exit) y envía lo acumulado con un
+     * `deepdots_session_suspend` (`reason: background`) y SIN `completed`:
+     *  - si la app vuelve dentro de ANALYTICS_BACKGROUND_RESUME_WINDOW_MS, `onForeground` sigue
+     *    en el mismo registro;
+     *  - si no vuelve (o la matan: el swipe NO da callback), el backend la cierra pasados unos
+     *    minutos con un `session_end` `background` a la hora de la suspensión.
+     * Si aún no se conoce el registro (el primer POST sigue en vuelo), FIN DE SESIÓN como antes.
      */
     onBackground(): void {
-        this.closeSession('background');
+        this.cancelDelayedPopups('app to background');
+        if (!this.suspendSession('background')) this.closeSession('background');
         this.engagement?.pause();
     }
 
@@ -876,11 +1049,42 @@ export class DeepdotsPopups {
      * anterior (`session_end` con `reason: 'user_change'` + `completed:true`), cambia la
      * identidad y abre una sesión nueva. Sin `userId` vuelve al id anónimo del SDK.
      *
+     * Anónimo → identificado (la app arranca sin `userId` y lo pone al hacer login) es la MISMA
+     * persona, no otra: el `session_start` de la sesión nueva lleva `identified: true`,
+     * `previous_user_id` (el id anónimo) y `previous_session_id` (el registro que se acaba de
+     * cerrar), para que el backend una las dos sin adivinar; y el estado de popups (mostrados,
+     * respondidos, protecciones de mensajes) se conserva. Sin esto, cada persona que se registra
+     * contaba dos veces: una que "abandona" en el login y otra registrada nueva.
+     *
      * Equivale a llamar a `init()` otra vez con otro `userId`.
      */
+    /**
+     * Claro u oscuro desde la app, en cualquier momento (apps con su propio interruptor de modo
+     * oscuro). `'system'` sigue al sistema; `null`/`undefined` vuelve a los colores del Style.
+     * Se aplica al siguiente popup que se abra. Paridad con nativo `setAppearance()` (DD-240).
+     */
+    setAppearance(appearance?: Appearance | null): void {
+        this.appearance = normalizeAppearance(appearance);
+    }
+
+    /** El `appearance` actual de la app (`undefined` = mandan los colores del Style). */
+    getAppearance(): Appearance | undefined {
+        return this.appearance;
+    }
+
     setUserId(userId?: string): void {
         const next = userId || undefined;
         if (!this.initialized || !this.config || next === this.config.userId) return;
+
+        // Anónimo → identificado: la misma persona que hace login (ver arriba).
+        const identifying = !this.config.userId && !!next;
+        const previous = identifying
+            ? {
+                  identified: true,
+                  previous_user_id: this.tracking?.getUserId() ?? undefined,
+                  previous_session_id: this.analyticsFeedbackSessionId,
+              }
+            : undefined;
 
         this.closeSession('user_change');
 
@@ -897,17 +1101,26 @@ export class DeepdotsPopups {
                   post: (body) => this.postContact(body),
               })
             : null;
-        // Atributos, métricas y protecciones de messaging pertenecían al usuario anterior.
+        // Atributos y métricas eran del id anterior: el host manda los del usuario identificado.
         this.analytics?.resetUserScope();
-        this.messageGuard.reset();
-        // El historial de redisplay era del usuario anterior: el nuevo empieza de cero.
-        this.lastShown.clear();
-        this.surveyProgress.clear();
-        this.answeredSurveys.clear();
-        clearPopupState(storage);
+        if (!identifying) {
+            // Otra persona: protecciones de messaging e historial de redisplay empiezan de cero.
+            // Al identificarse es la misma persona, que no debe volver a ver lo que ya vio.
+            this.messageGuard.reset();
+            this.lastShown.clear();
+            this.surveyProgress.clear();
+            this.answeredSurveys.clear();
+            clearPopupState(storage);
+        }
 
-        this.log('tracking · user_change · user_id:', this.tracking.getUserId());
-        this.openSession('user_change');
+        this.log(
+            identifying ? 'tracking · user identified · user_id:' : 'tracking · user_change · user_id:',
+            this.tracking.getUserId(),
+        );
+        this.openSession('user_change', previous);
+        // DD-714: las sesiones de popup del backend son por contact; sin este GET con el id
+        // nuevo, los eventos del popup del usuario recién identificado daban 406.
+        this.loadPopups();
     }
 
     /**
@@ -951,14 +1164,14 @@ export class DeepdotsPopups {
      *  - `bfcache_restore`: vuelta desde la bfcache fuera de la ventana de reanudación.
      * Si hay una sesión suspendida a tiempo emite `deepdots_session_resume` en su lugar, sin reason.
      */
-    private openSession(reason: SessionStartReason): void {
+    private openSession(reason: SessionStartReason, extra?: Record<string, unknown>): void {
         if (this.sessionOpen) return;
         if (!this.tracking?.isTrackingEnabled()) return;
         const suspendedMs = this.takeSuspendedSession();
         this.sessionOpen = true;
         this.lastEngagementAt = Date.now();
         if (suspendedMs === null) {
-            this.track('deepdots_session_start', { reason });
+            this.track('deepdots_session_start', { reason, ...extra });
         } else {
             // Misma sesión: sin `session_start`, que contaría una sesión de más.
             this.track('deepdots_session_resume', { suspended_ms: suspendedMs });
@@ -993,8 +1206,11 @@ export class DeepdotsPopups {
      * `final: true` (cierre de página/app): el lote no espera al primer POST en vuelo, porque
      * el documento se muere; un lote que falle por red o 5xx se re-encola para el siguiente flush.
      */
-    flushAnalytics(options?: { final?: boolean; sessionEnd?: boolean }): void {
+    flushAnalytics(options?: { final?: boolean; sessionEnd?: boolean; persist?: boolean }): void {
         if (!this.tracking?.isTrackingEnabled()) return;
+        // DD-828: con el interruptor apagado (o apagado la última vez, hasta que el GET de
+        // popups confirme) no sale nada hacia `POST /sdk/feedback`.
+        if (this.collectAnalytics === 'off' || this.collectAnalytics === 'cached-off') return;
         this.analytics?.flush(this.analyticsIdentity(), options);
     }
 
@@ -1071,28 +1287,40 @@ export class DeepdotsPopups {
      *  - si la página vuelve a cargar en esta pestaña, `init()` sigue en el mismo registro;
      *  - si la pestaña se cerró, el backend lo cierra a los pocos minutos sin otro lote.
      *
+     * En React Native (`background`) la suspensión vive en memoria: la app sigue viva en
+     * background y, si el SO la mata, el arranque siguiente es otra sesión (`cold_start`).
+     *
      * Devuelve false cuando no se puede suspender — aún no se conoce el registro (el primer
-     * POST sigue en vuelo) o no hay `sessionStorage` — y entonces el caller cierra como antes.
+     * POST sigue en vuelo) o, en web, no hay `sessionStorage` — y entonces el caller cierra
+     * como antes.
      */
-    private suspendSession(): boolean {
+    private suspendSession(reason: 'page_hide' | 'background'): boolean {
         if (!this.sessionOpen || !this.tracking?.isTrackingEnabled()) return false;
         const sessionId = this.analyticsFeedbackSessionId;
         const integration = this.analyticsIntegration;
-        const storage = getSessionStorage();
-        if (!sessionId || !integration || !storage) return false;
+        if (!sessionId || !integration) return false;
         const at = Date.now();
         const userId = this.tracking.getUserId();
-        if (!writeSuspendedSession(storage, { sessionId, integration, userId, at })) return false;
+        if (reason === 'page_hide') {
+            const storage = getSessionStorage();
+            if (!storage || !writeSuspendedSession(storage, { sessionId, integration, userId, at })) return false;
+        }
 
         this.sessionOpen = false;
-        this.suspended = { at, userId };
+        this.suspended = {
+            at,
+            userId,
+            windowMs: reason === 'page_hide' ? ANALYTICS_RESUME_WINDOW_MS : ANALYTICS_BACKGROUND_RESUME_WINDOW_MS,
+        };
         this.navObserver?.stop(); // cierra la pantalla actual → page_view
         this.navStarted = false;
         this.analytics?.exitAllMiniServices();
         this.flushEngagement();
         this.engagement?.pause(); // como en closeSession: nada de engagement tras el pagehide
-        this.track('deepdots_session_suspend', { reason: 'page_hide' });
-        this.flushAnalytics({ final: true });
+        this.track('deepdots_session_suspend', { reason });
+        // Web: el documento se muere (`final`, keepalive). RN: la app sigue viva en background,
+        // pero el SO puede matarla, así que el lote se guarda antes de enviarlo (`persist`).
+        this.flushAnalytics(reason === 'page_hide' ? { final: true } : { persist: true });
         this.log('tracking · session suspended:', sessionId);
         return true;
     }
@@ -1116,7 +1344,8 @@ export class DeepdotsPopups {
 
     /**
      * Consume la sesión suspendida al abrir: los ms que estuvo suspendida si se puede seguir en
-     * ella (mismo usuario, dentro de ANALYTICS_RESUME_WINDOW_MS); null si no había o ya no toca.
+     * ella (mismo usuario, dentro de su ventana: ANALYTICS_RESUME_WINDOW_MS tras un `pagehide`,
+     * ANALYTICS_BACKGROUND_RESUME_WINDOW_MS tras un background); null si no había o ya no toca.
      * En ese caso se olvida su registro sin enviar nada: lo cierra el backend, y la sesión que
      * se abre ahora va a uno nuevo.
      */
@@ -1129,7 +1358,7 @@ export class DeepdotsPopups {
         const suspendedMs = Math.max(0, Date.now() - suspended.at);
         if (
             this.analyticsFeedbackSessionId &&
-            suspendedMs <= ANALYTICS_RESUME_WINDOW_MS &&
+            suspendedMs <= suspended.windowMs &&
             suspended.userId === (this.tracking?.getUserId() ?? null)
         ) {
             return suspendedMs;
@@ -1138,6 +1367,28 @@ export class DeepdotsPopups {
         this.analyticsFeedbackSessionId = undefined;
         this.tracking?.setSessionId(null);
         return null;
+    }
+
+    /**
+     * `pagehide` de una pestaña que llevaba oculta más de ANALYTICS_SESSION_TIMEOUT_MS: la
+     * misma regla que `onDocumentVisible`. Suspenderla mandaba un lote más al registro viejo
+     * (page_view + session_suspend) aunque el backend ya lo hubiera cerrado por inactividad:
+     * el backend lo volvía a montar y las acciones de FEEDBACK_DONE (el aviso de Slack de
+     * #platform-visitors) salían otra vez, horas después. Pasó con una pestaña oculta 7 h.
+     *  - Oculta menos de ANALYTICS_SESSION_DISCARD_MS: se cierra con `idle_timeout`.
+     *  - Más: el backend ya la cerró → se descarta sin enviar nada.
+     * Devuelve false si la pestaña no llevaba tanto oculta (el caller suspende como siempre).
+     */
+    private closeStaleHiddenSession(): boolean {
+        if (!this.sessionOpen || this.hiddenAt === null) return false;
+        const hiddenFor = Date.now() - this.hiddenAt;
+        if (hiddenFor < ANALYTICS_SESSION_TIMEOUT_MS) return false;
+        if (hiddenFor < ANALYTICS_SESSION_DISCARD_MS) {
+            this.closeSession('idle_timeout');
+        } else {
+            this.discardSession();
+        }
+        return true;
     }
 
     /** Olvida la sesión abierta sin enviar nada (ver onDocumentVisible). */
@@ -1168,6 +1419,8 @@ export class DeepdotsPopups {
         }
         if (!this.geoWanted || this.geoLookupStarted) return;
         if (!this.tracking?.isTrackingEnabled()) return;
+        // DD-828: sin analytics no se consulta a terceros.
+        if (this.collectAnalytics === 'off' || this.collectAnalytics === 'cached-off') return;
         this.geoLookupStarted = true;
         fetchGeo()
             .then((geo) => {
@@ -1198,7 +1451,8 @@ export class DeepdotsPopups {
         // último lote con completed:true.
         window.addEventListener('pagehide', () => {
             clearInterval(this.analyticsFlushTimer);
-            if (!this.suspendSession()) this.closeSession('page_hide');
+            if (this.closeStaleHiddenSession()) return;
+            if (!this.suspendSession('page_hide')) this.closeSession('page_hide');
         });
         // Vuelta desde la bfcache (botón atrás): la página no se recarga, así que `init()` no
         // vuelve a correr. El `pagehide` suspendió (o cerró) la sesión y paró el flush; sin
@@ -1244,8 +1498,28 @@ export class DeepdotsPopups {
 
     /** Inicia los triggers configurados */
     private startTriggers(): void {
+        if (this.triggersStarted) return;
+        this.triggersStarted = true;
         this.log('Auto-launch enabled');
-        this.triggers.forEach((trigger) => setupTrigger(this, trigger));
+        this.triggerDisposers = this.triggers.map((trigger) => setupTrigger(this, trigger));
+    }
+
+    /**
+     * Remove every auto-launch trigger this instance set up: scroll, click and
+     * navigation listeners, pending time triggers and the History wrappers of exit
+     * triggers. Call it before dropping the instance (an SPA unmount, a test), so a
+     * new instance does not run on top of the old one's listeners. A later
+     * autoLaunch() sets them up again.
+     */
+    stopTriggers(): void {
+        const disposers = this.triggerDisposers;
+        this.triggerDisposers = [];
+        this.triggersStarted = false;
+        this.pendingAutoLaunch = false;
+        // Newest first: exit triggers wrap History one on top of the other, so the last
+        // one set up is the outermost wrapper and comes off first.
+        for (let k = disposers.length - 1; k >= 0; k -= 1) disposers[k]();
+        if (disposers.length) this.log('Auto-launch triggers removed');
     }
 
     /** Configure triggers for auto-launching popups (manual) */
@@ -1272,7 +1546,7 @@ export class DeepdotsPopups {
                 const value = type === 'time' && typeof trigger.value === 'number'
                     ? trigger.value * 1000
                     : trigger.value;
-                derived.push({ type, value, surveyId: def.surveyId, popupId: def.id });
+                derived.push({ type, value, surveyId: def.surveyId, popupId: def.id, delaySeconds: trigger.delaySeconds });
             });
         });
 
@@ -1281,9 +1555,14 @@ export class DeepdotsPopups {
         }
     }
 
-    /** Lógica para evaluar condiciones antes de mostrar una encuesta */
-    triggerSurvey(surveyId: string, popupId?: string): void {
-        if (this.bufferIfAwaitingPopups({ kind: 'survey', surveyId, popupId })) return;
+    /**
+     * Lógica para evaluar condiciones antes de mostrar una encuesta. `options.delaySeconds`
+     * (lo pasan los triggers time/scroll/click con el "Delay" del Admin) espera ese tiempo y
+     * vuelve a evaluar antes de mostrar; sin él, al momento como siempre.
+     */
+    triggerSurvey(surveyId: string, popupId?: string, options?: { delaySeconds?: number }): void {
+        const delaySeconds = options?.delaySeconds;
+        if (this.bufferIfAwaitingPopups({ kind: 'survey', surveyId, popupId, delaySeconds })) return;
         const def = this.findPopupDefinition(surveyId, popupId);
         if (!def) {
             this.debug('No popup definition for trigger', { surveyId, popupId });
@@ -1293,7 +1572,7 @@ export class DeepdotsPopups {
             this.debug('Conditions prevented showing popup', def.id);
             return;
         }
-        this.showDefinition(def);
+        this.showAfterDelay(def, delaySeconds);
     }
 
     /** Trigger popups configured with trigger.type = 'event' and matching trigger.value */
@@ -1329,7 +1608,69 @@ export class DeepdotsPopups {
             return;
         }
 
-        this.showDefinition(matched);
+        const trigger = matched.triggers.find(
+            (t) => t.type === 'event' && String(t.value ?? '').trim() === normalized,
+        );
+        this.showAfterDelay(matched, trigger?.delaySeconds);
+    }
+
+    /**
+     * Muestra `def` ya, o tras su "Delay (seconds)" del Admin. Mientras espera:
+     *  - el mismo popup no se programa dos veces (el primer vencimiento manda);
+     *  - cambiar de ruta/pantalla o pasar a background lo cancela;
+     * y al vencer se vuelve a evaluar todo (segmentos, idioma, cooldowns) como un disparo nuevo.
+     * Si entonces hay otro popup abierto, `showDefinition` lo salta sin efectos, igual que hoy.
+     */
+    private showAfterDelay(def: NormalizedPopupDefinition, delaySeconds: unknown): void {
+        const delayMs = triggerDelayMs(delaySeconds);
+        if (delayMs <= 0) {
+            this.showDefinition(def);
+            return;
+        }
+        if (this.delayedPopups.has(def.id)) {
+            this.debug('Popup already waiting for its delay', def.id);
+            return;
+        }
+        const entry: DelayedPopup = {
+            popupId: def.id,
+            timer: setTimeout(() => this.showDelayedPopup(def.id), delayMs),
+            firedAt: Date.now(),
+            href: this.currentHref(),
+            screen: this.currentScreen,
+        };
+        this.delayedPopups.set(def.id, entry);
+        this.debug(`Popup delayed ${delayMs}ms`, def.id);
+    }
+
+    private showDelayedPopup(popupId: string): void {
+        const entry = this.delayedPopups.get(popupId);
+        if (!entry) return;
+        this.delayedPopups.delete(popupId);
+        const def = this.popupDefinitions.find((popup) => popup.id === popupId);
+        if (!def) return;
+        if (this.currentHref() !== entry.href || this.currentScreen !== entry.screen) {
+            this.debug('Delayed popup dropped: route changed', popupId);
+            return;
+        }
+        if (!this.shouldShow(def)) {
+            this.debug('Delayed popup dropped by conditions at due time', popupId);
+            return;
+        }
+        // `shouldShow` acaba de fusionar el estado del storage: ve también otra pestaña.
+        if ((this.lastShown.get(popupId) ?? 0) >= entry.firedAt) {
+            this.debug('Delayed popup dropped: already shown while waiting', popupId);
+            return;
+        }
+        this.showDefinition(def);
+    }
+
+    private cancelDelayedPopups(reason: string, predicate: (entry: DelayedPopup) => boolean = () => true): void {
+        this.delayedPopups.forEach((entry, popupId) => {
+            if (!predicate(entry)) return;
+            clearTimeout(entry.timer);
+            this.delayedPopups.delete(popupId);
+            this.debug(`Delayed popup cancelled (${reason})`, popupId);
+        });
     }
 
     /**
@@ -1367,7 +1708,7 @@ export class DeepdotsPopups {
             if (trigger.kind === 'event') this.evaluateEvent(trigger.name);
             else if (trigger.kind === 'scroll') this.evaluateScroll(trigger.percentage);
             else if (trigger.kind === 'click') this.evaluateClick(trigger.targetId);
-            else this.triggerSurvey(trigger.surveyId, trigger.popupId);
+            else this.triggerSurvey(trigger.surveyId, trigger.popupId, { delaySeconds: trigger.delaySeconds });
         });
     }
 
@@ -1633,7 +1974,8 @@ export class DeepdotsPopups {
     /** La URL (web) o la ruta de la pantalla (React Native) actual; '' si no se conoce. */
     private currentHref(): string {
         if (this.usesScreenLocation()) return this.screenPath ?? '';
-        return typeof window !== 'undefined' && window.location ? window.location.href || '' : '';
+        if (typeof window === 'undefined' || !window.location) return '';
+        return this.normalizeUrl(window.location.href || '');
     }
 
     private scheduleDeferredExitPopup(item: DeferredExitPopup): void {
@@ -1723,6 +2065,37 @@ export class DeepdotsPopups {
         }
     }
 
+    /**
+     * DD-828: aplica el interruptor "Collect analytics" que trae el GET de popups. `false`
+     * apaga analytics (se tira lo acumulado y no se envía nada más) y se recuerda para el
+     * arranque siguiente; `true` o sin cabecera (API anterior) lo enciende y, si estaba
+     * retenido por el valor recordado, envía lo acumulado. Se reevalúa en cada GET, así que
+     * volver a encenderlo en el Admin funciona en la carga siguiente.
+     */
+    private applyCollectAnalytics(header: string | null): void {
+        const off = header !== null && header.trim().toLowerCase() === 'false';
+        const apiKey = this.config?.apiKey;
+        if (this.storage && apiKey) writeCollectAnalyticsOff(this.storage, apiKey, off);
+        if (off) {
+            if (this.collectAnalytics !== 'off') this.log('analytics · off for this app (Collect analytics): nothing is sent');
+            this.collectAnalytics = 'off';
+            this.analytics?.clear();
+            return;
+        }
+        const previous = this.collectAnalytics;
+        this.collectAnalytics = 'on';
+        if (previous === 'cached-off' || previous === 'off') {
+            this.log('analytics · on again for this app');
+            // Apagado confirmado en esta carga: el session_start no se registró y la sesión
+            // abierta no contaría. Con `cached-off` sí se registró (solo se retenía el envío).
+            if (previous === 'off' && this.sessionOpen) {
+                this.track('deepdots_session_start', { reason: 'tracking_enabled' });
+            }
+            this.resolveGeo();
+            this.flushAnalytics();
+        }
+    }
+
     /** Fetch al servidor para obtener popups. `null` si la carga falló (red, no-2xx, payload inválido). */
     private async fetchPopupsFromServer(): Promise<unknown[] | null> {
         const apiKey = this.config?.apiKey;
@@ -1738,8 +2111,16 @@ export class DeepdotsPopups {
             this.log('Missing apiKey or baseUrl. Skipping popups fetch.');
             return [];
         }
+        // Sin POST pendiente no se cede el turno: el GET sale en el mismo tick que antes.
+        if (this.contactSync) await this.waitForContactSync();
         const filter = userId ? { where: { userId } } : null;
-        const query = filter ? `?filter=${encodeURIComponent(JSON.stringify(filter))}` : '';
+        // DD-1060: el id anónimo del SDK va marcado para que el API no cree un contacto CRM por
+        // visitante sin identificar (Lemu: uno por móvil que abría la app). API anterior lo ignora.
+        const anonymous = !!userId && !!this.tracking && this.tracking.isAnonymous() && userId === this.tracking.getUserId();
+        const params: string[] = [];
+        if (filter) params.push(`filter=${encodeURIComponent(JSON.stringify(filter))}`);
+        if (anonymous) params.push('anonymous=true');
+        const query = params.length ? `?${params.join('&')}` : '';
         const endpoint = `${baseUrl}/sdk/${encodeURIComponent(apiKey)}/popups${query}`;
         try {
             const response = await fetch(endpoint);
@@ -1747,6 +2128,7 @@ export class DeepdotsPopups {
                 this.log('Failed to fetch popups', response.status, response.statusText);
                 return null;
             }
+            this.applyCollectAnalytics(readHeader(response, COLLECT_ANALYTICS_HEADER));
             const raw = await response.text();
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) {
@@ -1762,11 +2144,31 @@ export class DeepdotsPopups {
     }
 
     /**
+     * DD-561: espera al POST de contact de `init()` antes del GET de popups, como mucho
+     * `CONTACT_SYNC_TIMEOUT_MS`. Sin atributos nuevos la promesa ya está resuelta y no hay espera.
+     * Nunca rechaza.
+     */
+    private async waitForContactSync(): Promise<void> {
+        const pending = this.contactSync;
+        this.contactSync = null;
+        if (!pending) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<'timeout'>((resolve) => {
+            timer = setTimeout(() => resolve('timeout'), CONTACT_SYNC_TIMEOUT_MS);
+        });
+        const result = await Promise.race([pending.then(() => 'done' as const, () => 'done' as const), timeout]);
+        if (timer) clearTimeout(timer);
+        if (result === 'timeout') this.log('contact · POST still pending, fetching popups anyway');
+    }
+
+    /**
      * Envía los atributos de contact a la API (`POST /sdk/popups/contact`). Rechaza si no se
      * pudo enviar (sin red o respuesta no-2xx), para que `ContactManager` no guarde la caché
      * y la llamada siguiente reintente.
      */
     private async postContact(body: { publicKey: string; userId: string; userAttributes: ContactAttributes }): Promise<void> {
+        // DD-574: un crawler o navegador automatizado no crea ni toca contacts.
+        if (this.automatedBrowser) return;
         const baseUrl = this.baseUrl;
         if (!baseUrl) throw new Error('no base URL');
         const endpoint = `${baseUrl}/sdk/popups/contact`;
@@ -1863,7 +2265,7 @@ export class DeepdotsPopups {
             miniService,
             analyticsFeedbackSessionId,
             this.renderChrome,
-            { title, showProgressBar: this.showProgressBar, surveyCss: this.surveyCss, language: this.language, cspNonce: this.cspNonce, surveySdkVersion, debug: this.config?.debug },
+            { title, showProgressBar: this.showProgressBar, surveyCss: this.surveyCss, language: this.language, cspNonce: this.cspNonce, surveySdkVersion, debug: this.config?.debug, appearance: this.appearance },
         );
     }
 
@@ -1885,6 +2287,16 @@ export class DeepdotsPopups {
                 ...(popupId ? { popup_id: popupId } : {}),
                 reason: data?.reason,
                 message: data?.message,
+            });
+        }
+
+        if (type === 'popup_shown' || type === 'survey_completed') {
+            // A analítica para la tasa de participación (contestados / mostrados) desde el mismo
+            // canal: el SHOWED/COMPLETED de la API de popups no llega a App Analytics (DD-633).
+            const popupId = (data?.popupId as string | undefined) || this.surveyToPopupId.get(surveyId);
+            this.track(type === 'popup_shown' ? 'deepdots_survey_shown' : 'deepdots_survey_completed', {
+                survey_id: surveyId,
+                ...(popupId ? { popup_id: popupId } : {}),
             });
         }
 
@@ -2076,10 +2488,13 @@ export class DeepdotsPopups {
         const items = Array.isArray(value) ? value : value ? [value] : [];
         return items
             .filter((trigger): trigger is PopupTrigger => this.isPopupTrigger(trigger))
-            .map((trigger) => ({
-                type: trigger.type,
-                value: trigger.value,
-            }));
+            .map((trigger) => {
+                // `delaySeconds` es opcional y no invalida el popup: un valor raro cuenta como 0.
+                const delayMs = triggerDelayMs(trigger.delaySeconds);
+                return delayMs > 0
+                    ? { type: trigger.type, value: trigger.value, delaySeconds: delayMs / 1000 }
+                    : { type: trigger.type, value: trigger.value };
+            });
     }
 
     private normalizeCooldown(value: unknown): PopupTriggerCondition[] {
@@ -2124,5 +2539,32 @@ export class DeepdotsPopups {
         return defs
             .map((def) => this.normalizePopupDefinition(def))
             .filter((def): def is NormalizedPopupDefinition => !!def && this.isPopupDefinition(def));
+    }
+}
+
+/** Cabecera de una respuesta de `fetch`; null si no está (o el fetch del host no da headers). */
+function readHeader(response: Response, name: string): string | null {
+    try {
+        const headers = (response as { headers?: { get?: (n: string) => string | null } }).headers;
+        return typeof headers?.get === 'function' ? headers.get(name) ?? null : null;
+    } catch {
+        return null;
+    }
+}
+
+function readCollectAnalyticsOff(storage: KeyValueStorage, apiKey: string): boolean {
+    try {
+        return storage.getItem(COLLECT_ANALYTICS_STORAGE_KEY) === apiKey;
+    } catch {
+        return false;
+    }
+}
+
+function writeCollectAnalyticsOff(storage: KeyValueStorage, apiKey: string, off: boolean): void {
+    try {
+        if (off) storage.setItem(COLLECT_ANALYTICS_STORAGE_KEY, apiKey);
+        else if (storage.getItem(COLLECT_ANALYTICS_STORAGE_KEY) === apiKey) storage.removeItem(COLLECT_ANALYTICS_STORAGE_KEY);
+    } catch {
+        /* sin storage solo vale para esta carga */
     }
 }
