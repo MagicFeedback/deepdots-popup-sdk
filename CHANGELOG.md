@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.27.0] — 2026-12-11
 
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
 ### Added
 - **React Native: screens, path segments, scroll and click triggers without host code (auto-detection contract, step 2, DD-1161).** `setScreen(name)` now also feeds `segments.path`, `segments.excludedPaths` and the `exit` trigger, which only read `window.location` and so were never evaluated in React Native (same as `setPath` in the native SDK). `useDeepdotsNavigation(ref)` (subpath `/react-native`) or `trackNavigation(ref)` follows a React Navigation container, so the host does not call `setScreen`; `init({ screenName })` renames detected routes (`null` keeps the route name). `scroll` triggers work with `DeepdotsScrollView`, `useDeepdotsScroll()` (for lists) or `onScroll(percentage)`, once per popup and screen; `click` triggers with `triggerClick(id)`. `autoTrack` gains `screens`, `scroll` and `clicks` (all on by default); calling `setScreen`, `onScroll` or `triggerClick` turns the matching detection off for that instance, so nothing is counted twice. Scroll, click and screen `exit` triggers honour the Admin's `delaySeconds`, and a detected screen change cancels a popup still waiting for it. Without React Navigation or the scroll component, nothing changes. `autoLaunch()` no longer throws in React Native on `exit`/`scroll` triggers (no History API, no `window.addEventListener`).
 
