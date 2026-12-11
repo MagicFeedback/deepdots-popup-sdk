@@ -69,7 +69,12 @@ function setupTimeTrigger(popups: DeepdotsPopups, trigger: TriggerConfig): Trigg
 
 function setupScrollTrigger(popups: DeepdotsPopups, trigger: TriggerConfig): TriggerDisposer {
   const threshold = toNumericValue(trigger.value, 50);
+  // React Native: `window` es el global y no escucha eventos; el scroll llega por
+  // `DeepdotsScrollView` / `onScroll`.
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return noop;
   const handler = () => {
+    // `autoTrack.scroll: false` o el host ya informa con `onScroll` (lo manual manda).
+    if (popups.autoSignalActive?.('scroll') === false) return;
     const scrollPercentage = (window.scrollY / (document.documentElement.scrollHeight - window.innerHeight)) * 100;
     if (scrollPercentage >= threshold) {
       popups.triggerSurvey(trigger.surveyId, trigger.popupId, { delaySeconds: trigger.delaySeconds });
@@ -83,6 +88,9 @@ function setupScrollTrigger(popups: DeepdotsPopups, trigger: TriggerConfig): Tri
 
 function setupExitTrigger(popups: DeepdotsPopups, trigger: TriggerConfig): TriggerDisposer {
   if (typeof window === 'undefined') return noop;
+  // React Native: el exit lo dispara el cambio de pantalla (`setScreen` / navegación).
+  if (popups.usesScreenLocation?.()) return noop;
+  if (!window.history || typeof window.history.pushState !== 'function') return noop;
 
   // El Admin guarda el retraso del exit en `delaySeconds` (y `value` = 0); los popups de
   // antes de ese campo lo llevaban en `value`.
@@ -256,6 +264,8 @@ function setupClickTrigger(popups: DeepdotsPopups, trigger: TriggerConfig): Trig
     }
     const handler = (e: MouseEvent) => {
       if (e.defaultPrevented) return;
+      // `autoTrack.clicks: false` o el host ya informa con `triggerClick` (lo manual manda).
+      if (popups.autoSignalActive?.('clicks') === false) return;
       popups.triggerSurvey(trigger.surveyId, trigger.popupId, { delaySeconds: trigger.delaySeconds });
       el.removeEventListener('click', handler);
     };
