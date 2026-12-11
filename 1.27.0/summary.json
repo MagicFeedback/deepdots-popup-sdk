@@ -1,0 +1,18 @@
+{
+  "version": "1.27.0",
+  "status": "PASSED",
+  "platforms": {
+    "Desktop web": "PASSED",
+    "Mobile web": "PASSED"
+  },
+  "failures": [],
+  "knownIssues": {},
+  "counts": {
+    "executions": 89,
+    "passed": 88,
+    "retried": 0,
+    "failed": 0,
+    "skipped": 1,
+    "known": 0
+  }
+}

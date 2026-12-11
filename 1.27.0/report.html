@@ -1,0 +1,673 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deepdots web popup SDK 1.27.0 Release Validation Report</title>
+<style>@page { size: A4; margin: 18mm 16mm; }
+body { font: 10.5pt/1.5 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1a1d24; background: #fff; max-width: 180mm; margin: auto; padding: 0 16px; }
+h1 { font-size: 20pt; margin: 0 0 4pt; } h2 { font-size: 14pt; margin-top: 20pt; border-bottom: 1px solid #ddd; padding-bottom: 3pt; }
+h3 { font-size: 11.5pt; margin-top: 14pt; } code { font-size: 9pt; background: #f2f3f5; padding: 0 3px; border-radius: 3px; }
+table { border-collapse: collapse; width: 100%; font-size: 8.5pt; margin: 8pt 0; page-break-inside: avoid; display: block; overflow-x: auto; }
+th, td { border: 1px solid #d6d8dc; padding: 3pt 4pt; text-align: left; vertical-align: top; } th { background: #f2f3f5; }
+details table { font-size: 7pt; } summary { cursor: pointer; color: #1f5fbf; }
+@media print { details { display: none; } table { display: table; } body { padding: 0; } }
+hr { border: 0; border-top: 1px solid #ddd; margin: 16pt 0; } h2:has(+ *) { page-break-after: avoid; }
+a { color: #1f5fbf; }</style></head><body>
+<h1>Deepdots | Popup SDK Release Validation Report</h1>
+<p><strong>SDK:</strong> Deepdots web popup SDK <strong>1.27.0</strong> (npm <code>@magicfeedback/popup-sdk@1.27.0</code>)<br><strong>Validation date:</strong> 2026-12-11<br><strong>Platforms:</strong> Desktop web / Mobile web<br><strong>Overall status:</strong> <strong>PASSED</strong><br><strong>Report type:</strong> Automated release validation, generated from the CI test results (no manual edits)</p>
+<hr>
+<h2>1. Executive Summary</h2>
+<p>SDK 1.27.0 was validated as published on npm, loaded from the CDN by a test store that integrates it the same way a customer site does, on desktop and mobile Chromium.</p>
+<p>Results (<a href="https://github.com/MagicFeedback/deepdots-popup-sdk/actions/runs/48797603568/attempts/1">CI run</a>):</p>
+<ul>
+<li><strong>89</strong> automated test executions on <strong>2</strong> configurations (1 Desktop web, 1 Mobile web)</li>
+<li><strong>88</strong> passed</li>
+<li><strong>0</strong> failed</li>
+<li><strong>1</strong> not applicable on that platform</li>
+<li>Manual pass on real devices: <strong>pending</strong> (section 7)</li>
+</ul>
+<p><strong>Desktop web:</strong> PASSED · <strong>Mobile web:</strong> PASSED</p>
+<p><strong>Validation status:</strong> <strong>PASSED</strong></p>
+<h2>2. Test Results</h2>
+<table>
+<thead>
+<tr>
+<th>Test category</th>
+<th>Desktop web</th>
+<th>Mobile web</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SDK initialization and version check</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Path-based triggers and excluded screens</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Time-based triggers</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Scroll triggers</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Event and click triggers</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Exit triggers</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Re-display rules (cooldown)</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Audience segmentation by language</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Popup layout, opening and closing</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Survey interactions and submission</td>
+<td>PASS</td>
+<td>n/a</td>
+</tr>
+<tr>
+<td>SPA navigation with a popup open</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Network failures and recovery</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Host page safety</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Detection check: a missing navigation event is caught</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Survey SDK versions assigned in the Admin (DD-70)</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Visual regression</td>
+<td>NOT YET AUTOMATED</td>
+<td>NOT YET AUTOMATED</td>
+</tr>
+</tbody></table>
+<p><code>—</code> = not part of that platform&#39;s suite.</p>
+<details><summary>Every test on every configuration</summary><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Desktop web</th>
+<th>Mobile web</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>host safety › el chunk del renderer no se descarga: sin errores en la página, y el SDK no se queda bloqueado</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › encuesta a medio pintar (respuesta corrupta): el popup se puede cerrar y el host sigue</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › encuesta lenta: mientras carga el host responde, y si se cierra no reaparece al llegar</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › errores 500 en eventos y respuestas: el popup avisa al enviar y el host sigue</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › la API de popups no contesta nunca: ni popup ni bloqueo</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › popup en esquina (bottom-right): fuera de la tarjeta, los clics llegan al host</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › popup en esquina (top-left): fuera de la tarjeta, los clics llegan al host</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › ráfaga de navegación con popups de por medio: la tienda sigue respondiendo</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › sin red (offline) al abrir: el popup avisa, se cierra y la SPA sigue navegando</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>host safety › tras cerrar un popup en esquina no queda ninguna capa</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>init › carga tras el consentimiento de cookies: los triggers funcionan desde ese momento</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>init › evento del host antes de que lleguen las definiciones: se guarda y sale al cargar</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>init › init + autoLaunch dos veces (StrictMode): un GET, un popup y un solo SHOWED</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>init › un init: un solo GET de popups y el trigger de tiempo funciona</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>known issues (host widgets) › la burbuja de chat del host no tapa la X de un popup abajo a la derecha</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>live DEV config › ?popups=live: la API de DEV sirve la config de la test app y el popup sale</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>missing navigation event › control: con navegación normal el mismo flujo sí lo muestra</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>missing navigation event › sin evento de navegación, el exit trigger no salta y el test lo detecta</td>
+<td>expected</td>
+<td>–</td>
+</tr>
+<tr>
+<td>multi-language › el selector de idioma del host cambia la tienda y el popup</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>multi-language › lang=en: solo sale la variante inglesa, con la encuesta en inglés</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>navigation › atrás del navegador (popstate) desde /checkout dispara el exit en la ruta anterior</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>navigation › con un popup abierto, el host sigue navegando (atrás del navegador)</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>navigation › ida y vuelta a /checkout antes del retraso del exit: no sale (el usuario volvió)</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>navigation › navegación rápida saliendo varias veces de /checkout: un solo popup de exit</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>navigation › pushState: llegar a /checkout antes de que venza el tiempo muestra el popup allí</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>navigation › salir de /checkout antes de que venza el tiempo: el popup no sale en otra ruta</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>popup UI › cerrar con la X: no queda nada del popup que estorbe al host</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › envío completo contra DEV: survey_completed y la respuesta llega a la integración de DEV</td>
+<td>pass</td>
+<td>skip</td>
+</tr>
+<tr>
+<td>popup UI › posición bottom-left: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › posición bottom-right: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › posición bottom: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › posición center: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › posición top-left: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › posición top-right: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › posición top: dentro del viewport, anclado donde toca, y se cierra</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup UI › redimensionar con el popup abierto (escritorio → móvil → escritorio): sigue dentro y anclado</td>
+<td>pass</td>
+<td>pass</td>
+</tr>
+<tr>
+<td>popup load failure keeps the host usable › GET de popups con 500: no sale ningún popup y la tienda sigue funcionando</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>popup load failure keeps the host usable › el SDK no llega a cargar (CDN caído): la tienda sigue funcionando</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>popup load failure keeps the host usable › encuesta con network: el popup avisa, se cierra y la tienda sigue funcionando</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>popup load failure keeps the host usable › encuesta con survey406: el popup avisa, se cierra y la tienda sigue funcionando</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>re-display and audience › cooldown COMPLETED de 30 días: contestada no vuelve, y a los 31 días sí</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>re-display and audience › cooldown SHOWED de 1 día: a las 23 h no vuelve y a las 25 h sí</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>re-display and audience › dos pestañas: lo que vio la primera cuenta en la segunda (localStorage compartido)</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>re-display and audience › segmentación: idioma y rutas excluidas a la vez (lang=en, not-on-cart)</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>release fixtures › full-definition: se muestra con el evento fixture_full</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>release fixtures › hash-route-dark: se muestra con el evento fixture_hash</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>release fixtures › minimal-event: se muestra con el evento fixture_minimal</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › CSS del host en conflicto y overlays: el popup se puede usar y cerrar</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › carga la versión pedida, en DEV, y lo deja en el log del run</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › click: el botón de ayuda del footer abre su popup</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › event: «Valorar» dispara el evento del host y abre la encuesta compleja</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › excludedPaths: no sale en /cart y sí en el resto</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › exit: al salir de /checkout sale el popup en la ruta de destino</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › path targeting: el mismo popup NO sale fuera de /checkout</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › re-display: con cooldown SHOWED no vuelve a salir tras recargar, y sí tras borrar el historial</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>smoke › time_on_page + path: el popup sale a los 3 s en /checkout y carga la encuesta de DEV</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>survey SDK versions (DD-70) › 2.2.38: JS y CSS de esa versión, el survey se pinta y se responde</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>survey SDK versions (DD-70) › 2.2.39: JS y CSS de esa versión, el survey se pinta y se responde</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>survey SDK versions (DD-70) › 2.2.44: JS y CSS de esa versión, el survey se pinta y se responde</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>survey SDK versions (DD-70) › 2.2.47: JS y CSS de esa versión, el survey se pinta y se responde</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>survey SDK versions (DD-70) › 2.2.48: JS y CSS de esa versión, el survey se pinta y se responde</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>survey SDK versions (DD-70) › la lista de versiones se lee del código</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › click: doble clic en el botón de ayuda abre un solo popup</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › dos popups distintos a la vez: sale el primero y el segundo no cuenta como mostrado</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › evento + Delay 60 s (MOM): no sale al momento ni a los 59 s, sí a los 60 s, una vez</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › evento + Delay 60 s: cambiar de página durante la espera lo cancela</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › evento del host repetido 5 veces seguidas: un popup, un popup_shown y un SHOWED</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › scroll 50 %: al 30 % no sale y al pasar del 50 % sí, una sola vez</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+<tr>
+<td>triggers › time_on_page 3 s: a los 2 s no ha salido y a los 3,5 s sí</td>
+<td>pass</td>
+<td>–</td>
+</tr>
+</tbody></table>
+</details><h2>3. Tested Environments</h2>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>OS version</th>
+<th>Device</th>
+<th>Build</th>
+<th>SDK resolved</th>
+<th>Engine</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Desktop web</td>
+<td>Linux (CI)</td>
+<td>Desktop 1280×860</td>
+<td>Chromium</td>
+<td>1.27.0</td>
+<td>Playwright 1.64.1</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Mobile web</td>
+<td>Linux (CI)</td>
+<td>Pixel 7 emulation (412×915)</td>
+<td>Chromium</td>
+<td>1.27.0</td>
+<td>Playwright 1.64.1</td>
+<td>PASS</td>
+</tr>
+</tbody></table>
+<p>All automated tests ran against the Deepdots development environment with test companies only. No customer data was used, and the test store blocks and fails on any request to the production API.</p>
+<h2>4. Critical Safety Validation</h2>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Desktop web</th>
+<th>Mobile web</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Clicks outside a corner popup reach the page</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>No invisible layer left after closing a popup</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Slow survey: the page responds while it loads</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>No network: notice, the popup can be closed, the page stays usable</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Survey that cannot load (406): notice, can be closed, page usable</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>SDK script not reachable (CDN down): the page stays usable</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Popups API that never answers: no popup, nothing blocked</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Server errors on popups, events and answers</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Broken survey response: the popup can be closed</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>Host CSS conflicts and overlays</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Rapid navigation with popups</td>
+<td>PASS</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>SDK initialised twice (React StrictMode): one popup</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+<tr>
+<td>The same host event 5 times: one popup</td>
+<td>PASS</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2>5. Detection Controls and Backward Compatibility</h2>
+<p>The test system has to prove it catches real problems. These controls run in every validation:</p>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Expected failure detected: missing navigation event › sin evento de navegación, el exit trigger no salta y el test lo detecta</td>
+<td>Desktop web PASS</td>
+</tr>
+</tbody></table>
+<h2>6. Known Issues &amp; Limitations</h2>
+<p><strong>Known blocking issues:</strong> none identified.</p>
+<p><strong>Known non-blocking issues:</strong></p>
+<ul>
+<li>None.</li>
+</ul>
+<p><strong>Test limitations:</strong></p>
+<ul>
+<li>Automated on Chromium (desktop, and mobile with Pixel 7 emulation). Safari and Firefox are checked by hand (section 7).</li>
+<li>On mobile the host-safety and popup layout suites run; triggers and navigation run on desktop and use the same code path.</li>
+<li>Visual regression (screenshot comparison) is not yet automated for the web SDK.</li>
+<li>Tests marked as known issues are expected to fail until their fix ships; if one passes, the run fails so the mark is removed.</li>
+</ul>
+<h2>7. Real Devices (manual)</h2>
+<p><strong>Status: PENDING.</strong> Filled in by hand after this report is generated: the test store with this exact version in the browsers the automated suite does not run.</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Safari (macOS)</th>
+<th>Safari (iPhone)</th>
+<th>Firefox</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Popup appears complete, once</td>
+<td>pending</td>
+<td>pending</td>
+<td>pending</td>
+</tr>
+<tr>
+<td>Survey answered and sent to the end</td>
+<td>pending</td>
+<td>pending</td>
+<td>pending</td>
+</tr>
+<tr>
+<td>Not shown again within its cooldown</td>
+<td>pending</td>
+<td>pending</td>
+<td>pending</td>
+</tr>
+<tr>
+<td>Clicks outside the popup reach the page; X closes it</td>
+<td>pending</td>
+<td>pending</td>
+<td>pending</td>
+</tr>
+<tr>
+<td>Exit popup on leaving /checkout</td>
+<td>pending</td>
+<td>pending</td>
+<td>pending</td>
+</tr>
+<tr>
+<td>No network: notice, can be closed, page usable</td>
+<td>pending</td>
+<td>pending</td>
+<td>pending</td>
+</tr>
+</tbody></table>
+<h2>8. Release Information</h2>
+<ul>
+<li><strong>SDK version:</strong> 1.27.0</li>
+<li><strong>Release:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-sdk/releases/tag/v1.27.0">GitHub release v1.27.0</a></li>
+<li><strong>Changelog:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-sdk/blob/main/CHANGELOG.md">CHANGELOG</a></li>
+<li><strong>Test execution:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-sdk/actions/runs/48797603568/attempts/1">CI run</a> (logs, screenshots and per-configuration artifacts)</li>
+<li><strong>Validation date:</strong> 2026-12-11</li>
+<li><strong>Results file SHA-256:</strong> <code>794271831f3d39468aa40ab5574b227b1f069744c1aaf1d7de929f62bfe87c49</code></li>
+</ul>
+<h3>Release notes 1.27.0</h3>
+<p>Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.</p>
+<h4>Added</h4>
+<ul>
+<li><strong>React Native: screens, path segments, scroll and click triggers without host code (auto-detection contract, step 2, DD-1161).</strong> <code>setScreen(name)</code> now also feeds <code>segments.path</code>, <code>segments.excludedPaths</code> and the <code>exit</code> trigger, which only read <code>window.location</code> and so were never evaluated in React Native (same as <code>setPath</code> in the native SDK). <code>useDeepdotsNavigation(ref)</code> (subpath <code>/react-native</code>) or <code>trackNavigation(ref)</code> follows a React Navigation container, so the host does not call <code>setScreen</code>; <code>init({ screenName })</code> renames detected routes (<code>null</code> keeps the route name). <code>scroll</code> triggers work with <code>DeepdotsScrollView</code>, <code>useDeepdotsScroll()</code> (for lists) or <code>onScroll(percentage)</code>, once per popup and screen; <code>click</code> triggers with <code>triggerClick(id)</code>. <code>autoTrack</code> gains <code>screens</code>, <code>scroll</code> and <code>clicks</code> (all on by default); calling <code>setScreen</code>, <code>onScroll</code> or <code>triggerClick</code> turns the matching detection off for that instance, so nothing is counted twice. Scroll, click and screen <code>exit</code> triggers honour the Admin&#39;s <code>delaySeconds</code>, and a detected screen change cancels a popup still waiting for it. Without React Navigation or the scroll component, nothing changes. <code>autoLaunch()</code> no longer throws in React Native on <code>exit</code>/<code>scroll</code> triggers (no History API, no <code>window.addEventListener</code>).</li>
+</ul>
+
+</body></html>
