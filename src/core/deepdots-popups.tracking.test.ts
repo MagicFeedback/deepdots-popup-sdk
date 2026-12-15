@@ -99,4 +99,29 @@ describe('DeepdotsPopups tracking (Fase 1)', () => {
     expect(body.popupId).toBe('popup-1');
     expect(body.sessionId).toBeUndefined();
   });
+
+  it('setTrackingEnabled(false) deletes the stored identity and the suspended session (DD-1273)', () => {
+    popups.init({ apiKey: 'k' });
+    expect(popups.getUserId()).toBeTruthy();
+    sessionStorage.setItem('deepdots.analytics.suspended', '{"sessionId":"s","integration":"i","userId":"u","at":1}');
+
+    popups.setTrackingEnabled(false);
+
+    expect(localStorage.getItem(STORAGE_KEYS.userId)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.firstSeen)).toBeNull();
+    expect(sessionStorage.getItem('deepdots.analytics.suspended')).toBeNull();
+    expect(popups.getUserId()).toBeNull();
+  });
+
+  it('init with trackingEnabled:false clears an old stored id and suspended session (DD-1273)', () => {
+    localStorage.setItem(STORAGE_KEYS.userId, 'old');
+    localStorage.setItem(STORAGE_KEYS.firstSeen, '1');
+    sessionStorage.setItem('deepdots.analytics.suspended', '{"sessionId":"s","integration":"i","userId":"old","at":1}');
+
+    popups.init({ apiKey: 'k', trackingEnabled: false });
+
+    expect(localStorage.getItem(STORAGE_KEYS.userId)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.firstSeen)).toBeNull();
+    expect(sessionStorage.getItem('deepdots.analytics.suspended')).toBeNull();
+  });
 });

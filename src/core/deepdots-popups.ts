@@ -436,6 +436,11 @@ export class DeepdotsPopups {
             this.log('analytics · localhost: no se envía (trackLocalhost: true para enviar)');
         }
         this.analyticsIntegration = analyticsKeys?.integration;
+        // DD-1273: con el tracking apagado no se reanuda nada y se borra el registro de una carga anterior.
+        if (!this.tracking.isTrackingEnabled()) {
+            const ss = getSessionStorage();
+            if (ss) clearSuspendedSession(ss);
+        }
         const resumable = this.readResumableSession();
         if (resumable) {
             this.analyticsFeedbackSessionId = resumable.sessionId;
@@ -620,6 +625,12 @@ export class DeepdotsPopups {
         // acumulado se quedaría sin enviar y el registro abierto sin cerrar.
         if (!enabled) this.closeSession('tracking_disabled');
         this.tracking?.setTrackingEnabled(enabled);
+        if (!enabled) {
+            // DD-1273: el registro de sesión suspendida lleva el userId; no debe sobrevivir al apagado.
+            this.suspended = null;
+            const storage = getSessionStorage();
+            if (storage) clearSuspendedSession(storage);
+        }
         // Consentimiento concedido (ahora o más tarde que el init): abre sesión.
         if (enabled) this.openSession('tracking_enabled');
         // Si el consentimiento llega después del init, los handlers de crash aún no están puestos.
