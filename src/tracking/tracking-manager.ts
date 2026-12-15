@@ -138,6 +138,8 @@ export class TrackingManager {
     this.now = options.now ?? (() => Date.now());
     this.uuid = options.uuid ?? defaultUuid;
     this.enabled = options.enabled ?? true;
+    // DD-1273: iniciar con el tracking apagado también borra la identidad que quedó en el dispositivo.
+    if (!this.enabled) this.clearStoredIdentity();
   }
 
   isTrackingEnabled(): boolean {
@@ -146,6 +148,21 @@ export class TrackingManager {
 
   setTrackingEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    // DD-1273: al apagar el tracking se borra la identidad guardada; al volver a activarlo, nace un id nuevo.
+    if (!enabled) this.clearStoredIdentity();
+  }
+
+  /** Borra el user_id anónimo y su first_seen del storage, la sesión cacheada y el flag de usuario nuevo. */
+  private clearStoredIdentity(): void {
+    for (const key of [STORAGE_KEYS.userId, STORAGE_KEYS.firstSeen]) {
+      try {
+        this.storage.removeItem(key);
+      } catch {
+        /* storage no disponible: se ignora */
+      }
+    }
+    this.sessionId = null;
+    this.userWasJustCreated = false;
   }
 
   /** Resuelve el user_id según la regla: cliente > persistido > generar+persistir. */

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.1] — 2026-12-15
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.
+
+### Changed
+- **Turning tracking off now deletes the identity the SDK stored on the device (DD-1273).** `setTrackingEnabled(false)`, or `init({ trackingEnabled: false })`, removes the SDK's anonymous id and its first seen date from storage, and clears the saved analytics session of the tab. Turning tracking back on starts a new anonymous id. Host `metadata` still travels with every survey response, so to run an anonymous popup set `trackingEnabled: false`, keep geolocation off and put no identity (`userId`, email, name) in `metadata`.
+
 ## [1.27.0] — 2026-12-11
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.

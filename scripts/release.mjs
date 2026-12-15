@@ -4,7 +4,8 @@
 //   npm run release:prepare -- <X.Y.Z|patch|minor|major> [--dry-run]
 //     Desde origin/dev: rama release/X.Y.Z, version en package.json + package-lock.json +
 //     release/compatibility.json,
-//     la seccion [Unreleased] del CHANGELOG pasa a [X.Y.Z], commit, push y PR a dev.
+//     la seccion [Unreleased] del CHANGELOG pasa a [X.Y.Z] (con la linea "Survey SDK supported:"
+//     que exige el gate, calculada como check.mjs), commit, push y PR a dev.
 //     Trabaja en un worktree temporal: tu checkout no se toca.
 //
 //   npm run release:tag [-- --yes] [--no-watch]
@@ -21,6 +22,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { evaluateRelease } from './release/required-checks.mjs';
+import { LINE_PREFIX, codeFacts, compatLine, fetchRegistry } from './release/survey-compat.mjs';
 
 const PKG = '@magicfeedback/popup-sdk';
 const BASE = 'dev';
@@ -84,6 +86,28 @@ export function promoteUnreleased(changelog, version, date) {
   return changelog.replace(head, (h) => `${h.trimEnd()}\n\n## [${version}] — ${date}\n\n`);
 }
 
+/**
+ * Pone `line` como primera linea del cuerpo de ## [X.Y.Z] (cabecera, linea en blanco, linea,
+ * linea en blanco, resto). Si ya hay una linea "Survey SDK supported:", la sustituye.
+ */
+export function withCompatLine(changelog, version, line) {
+  const esc = version.replace(/\./g, '\\.');
+  const head = new RegExp(`^## \\[${esc}\\][^\\n]*\\n`, 'm');
+  const m = head.exec(changelog);
+  if (!m) throw new Error(`El CHANGELOG no tiene seccion ## [${version}].`);
+  const start = m.index + m[0].length;
+  const next = changelog.slice(start).search(/^## \[|^\[[^\]]+\]:/m);
+  const end = next === -1 ? changelog.length : start + next;
+  const body = changelog.slice(start, end);
+  const lines = body.split('\n');
+  const i = lines.findIndex((l) => l.trim().startsWith(LINE_PREFIX));
+  if (i !== -1) {
+    lines[i] = line;
+    return changelog.slice(0, start) + lines.join('\n') + changelog.slice(end);
+  }
+  return `${changelog.slice(0, start)}\n${line}\n\n${body.replace(/^\n+/, '')}${changelog.slice(end)}`;
+}
+
 /** Cuerpo de la seccion ## [X.Y.Z], para las notas de la PR. */
 export function versionBody(changelog, version) {
   const esc = version.replace(/\./g, '\\.');
@@ -143,9 +167,27 @@ async function prepare(bump, { dryRun }) {
   const dir = mkdtempSync(join(tmpdir(), 'popup-sdk-release-'));
   step(`worktree temporal en ${dir}`);
   run('git', ['worktree', 'add', '--quiet', '-b', branch, dir, `origin/${BASE}`]);
+  let error = null;
   try {
     const date = new Date().toISOString().slice(0, 10);
-    writeFileSync(join(dir, 'CHANGELOG.md'), promoteUnreleased(changelog, version, date));
+    let promoted = promoteUnreleased(changelog, version, date);
+    // Linea de compatibilidad que exige el gate (check.mjs release): mismo codigo que el gate.
+    const { supported, bundled } = codeFacts(showFile(`origin/${BASE}`, 'src/ui/surveySdkVersion.ts'));
+    if (!supported || !bundled) throw new Error('No encuentro SUPPORTED_SURVEY_SDK_VERSIONS / BUNDLED_SURVEY_SDK_VERSION en src/ui/surveySdkVersion.ts.');
+    let registry = null;
+    try {
+      registry = await fetchRegistry();
+    } catch (e) {
+      if (process.env.SURVEY_COMPAT_OFFLINE !== '1')
+        throw new Error(`No se pudo leer el registro de versiones: ${e.message}. Sin el no se puede escribir la linea de compatibilidad; en una emergencia, SURVEY_COMPAT_OFFLINE=1 (la linea habra que anadirla a mano).`);
+      console.warn(`⚠ No se pudo leer el registro de versiones (${e.message}). SURVEY_COMPAT_OFFLINE=1: sin linea de compatibilidad.`);
+    }
+    if (registry) {
+      const { line } = compatLine({ supported, bundled, registry });
+      step(line);
+      promoted = withCompatLine(promoted, version, line);
+    }
+    writeFileSync(join(dir, 'CHANGELOG.md'), promoted);
     run('npm', ['version', version, '--no-git-tag-version', '--ignore-scripts'], { cwd: dir });
     // El manifiesto de compatibilidad promete esta version (MF-3241); el resto (hosts, known
     // issues...) se revisa en la PR de release.
@@ -166,11 +208,14 @@ async function prepare(bump, { dryRun }) {
     const url = run('gh', ['pr', 'create', '--base', BASE, '--head', branch, '--title', `Release ${version}`, '--body', body], { cwd: dir });
     console.log(`\n✔ PR abierta: ${url}`);
     console.log(`  Cuando este fusionada: npm run release:tag`);
+  } catch (e) {
+    error = e;
   } finally {
     tryRun('git', ['worktree', 'remove', '--force', dir]);
     rmSync(dir, { recursive: true, force: true });
-    if (dryRun) tryRun('git', ['branch', '-D', branch]);
+    if (dryRun || error) tryRun('git', ['branch', '-D', branch]);
   }
+  if (error) fail(error.message);
 }
 
 // ---------- tag ----------

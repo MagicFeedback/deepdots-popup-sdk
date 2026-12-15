@@ -100,7 +100,7 @@ describe('TrackingManager', () => {
       expect(storage.getItem(STORAGE_KEYS.userId)).toBeNull();
     });
 
-    it('resumes after re-enabling without deleting persisted identity', () => {
+    it('re-enabling starts a new identity (DD-1273: disabling deletes the stored one)', () => {
       const tm = make();
       const id = tm.getUserId();
 
@@ -108,7 +108,8 @@ describe('TrackingManager', () => {
       expect(tm.getUserId()).toBeNull();
 
       tm.setTrackingEnabled(true);
-      expect(tm.getUserId()).toBe(id);
+      expect(tm.getUserId()).not.toBe(id);
+      expect(tm.getUserId()).toBeTruthy();
     });
 
     it('is enabled by default', () => {
@@ -168,5 +169,83 @@ describe('buildSurveyIdentity', () => {
   it('includes deepdots_analytics_feedback_session_id in metadata when analytics session is known', () => {
     const { metadata } = buildSurveyIdentity('user-1', 'session-1', null, 'fbk-sess-42');
     expect(metadata).toContainEqual({ key: 'deepdots_analytics_feedback_session_id', value: ['fbk-sess-42'] });
+  });
+});
+
+describe('TrackingManager: tracking off deletes the stored identity (DD-1273)', () => {
+  let counter: number;
+  const uuid = () => `uuid-${++counter}`;
+  beforeEach(() => {
+    counter = 0;
+  });
+
+  it('setTrackingEnabled(false) removes user_id and first_seen and clears the session', () => {
+    const storage = new InMemoryStorage();
+    const t = new TrackingManager({ storage, uuid });
+    expect(t.getUserId()).toBe('uuid-1');
+    t.setSessionId('srv-1');
+    expect(storage.getItem(STORAGE_KEYS.userId)).toBe('uuid-1');
+    expect(storage.getItem(STORAGE_KEYS.firstSeen)).not.toBeNull();
+
+    t.setTrackingEnabled(false);
+
+    expect(storage.getItem(STORAGE_KEYS.userId)).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.firstSeen)).toBeNull();
+    expect(t.getUserId()).toBeNull();
+    expect(t.getSessionId()).toBeNull();
+    expect(t.isNewUser()).toBe(false);
+  });
+
+  it('init with enabled:false wipes a pre-filled identity', () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(STORAGE_KEYS.userId, 'old-id');
+    storage.setItem(STORAGE_KEYS.firstSeen, '123');
+    const t = new TrackingManager({ storage, enabled: false });
+    expect(storage.getItem(STORAGE_KEYS.userId)).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.firstSeen)).toBeNull();
+    expect(t.getUserId()).toBeNull();
+  });
+
+  it('keeps contact attributes untouched', () => {
+    const storage = new InMemoryStorage();
+    storage.setItem(STORAGE_KEYS.contactAttributes, '{"a":1}');
+    const t = new TrackingManager({ storage, uuid });
+    t.getUserId();
+    t.setTrackingEnabled(false);
+    expect(storage.getItem(STORAGE_KEYS.contactAttributes)).toBe('{"a":1}');
+  });
+
+  it('survey identity carries no id after disabling', () => {
+    const t = new TrackingManager({ storage: new InMemoryStorage(), uuid });
+    t.getUserId();
+    t.setSessionId('srv-1');
+    t.setTrackingEnabled(false);
+    const { profile, metadata } = buildSurveyIdentity(t.getUserId(), t.getSessionId());
+    expect(profile.find((p) => p.key === 'external-user-id')).toBeUndefined();
+    expect(metadata.find((m) => m.key === 'user_id')).toBeUndefined();
+    expect(metadata.find((m) => m.key === 'session_id')).toBeUndefined();
+  });
+
+  it('re-enabling generates a new id and persists it', () => {
+    const storage = new InMemoryStorage();
+    const t = new TrackingManager({ storage, uuid });
+    const first = t.getUserId();
+    t.setTrackingEnabled(false);
+    t.setTrackingEnabled(true);
+    const second = t.getUserId();
+    expect(second).not.toBe(first);
+    expect(storage.getItem(STORAGE_KEYS.userId)).toBe(second);
+    expect(t.isNewUser()).toBe(true);
+  });
+
+  it('does not throw when storage.removeItem throws', () => {
+    const storage = new InMemoryStorage();
+    storage.removeItem = () => {
+      throw new Error('blocked');
+    };
+    const t = new TrackingManager({ storage, uuid });
+    t.getUserId();
+    expect(() => t.setTrackingEnabled(false)).not.toThrow();
+    expect(t.getUserId()).toBeNull();
   });
 });
