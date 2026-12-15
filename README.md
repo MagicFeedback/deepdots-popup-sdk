@@ -446,6 +446,18 @@ session start/end and unhandled errors are automatic. The rest is instrumented b
 | `previewAnalytics()` / `flushAnalytics()` | Inspect the pending payload / send it now |
 | `getFeedbackSessionId()` / `init({ onFeedbackSession })` | The id of the feedback the current session becomes |
 
+### What the SDK sends with tracking off
+
+With `trackingEnabled: false` (in `init`) or after `setTrackingEnabled(false)`:
+
+- No user id and no session id.
+- No analytics events and no crash events.
+- No geolocation.
+- The anonymous id the SDK stored on the device is deleted. Turning tracking on again creates a new one.
+- `metadata` you pass to the survey is always sent with the response.
+
+To run an anonymous popup: set `trackingEnabled: false`, keep geolocation off, and put no identity (`userId`, email, name) in `metadata`.
+
 ### Linking your backend to a session
 
 Every analytics session becomes one feedback in Deepdots, and the API stores the session's id
