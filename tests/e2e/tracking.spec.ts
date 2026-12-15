@@ -47,7 +47,7 @@ test.describe('Tracking Fase 1 (E2E)', () => {
     expect(stored).toBeNull();
   });
 
-  test('setTrackingEnabled(false) anula ids y reactivar los restaura', async ({ page }) => {
+  test('setTrackingEnabled(false) anula y borra el id; al reactivar nace uno nuevo (DD-1273)', async ({ page }) => {
     await ready(page);
     const uid = await getUserId(page);
     expect(uid).toBeTruthy();
@@ -55,9 +55,12 @@ test.describe('Tracking Fase 1 (E2E)', () => {
     await page.evaluate(() => (window as any).deepdots.setTrackingEnabled(false));
     expect(await getUserId(page)).toBeNull();
     expect(await getSessionId(page)).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('deepdots.user_id'))).toBeNull();
 
     await page.evaluate(() => (window as any).deepdots.setTrackingEnabled(true));
-    expect(await getUserId(page)).toBe(uid);
+    const next = await getUserId(page);
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(uid);
   });
 
   test('la navegación SPA (History API) emite eventos page_view por analytics', async ({ page }) => {
