@@ -19,7 +19,8 @@ name: Release
 #   GitHub Actions · MagicFeedback / deepdots-popup-sdk · workflow `release.yml`.
 # La provenance se genera sola al publicar desde aqui.
 #
-# Al final fusiona el commit del tag en `main`; si da conflicto, abre una PR para resolverlo.
+# Al final abre una PR release-to-main/<tag> -> main (nunca escribe en `main`, DD-1300): la
+# publicacion sale del tag en dev y una persona fusiona la PR despues.
 
 on:
   push:
@@ -28,7 +29,7 @@ on:
 permissions:
   contents: write # crear la GitHub Release
   id-token: write # OIDC para npm Trusted Publishing
-  pull-requests: write # PR de respaldo si el merge en main da conflicto
+  pull-requests: write # abrir la PR release-to-main/<tag> -> main
   actions: read # metadata.mjs lee el CI del commit etiquetado
   checks: read # required-checks.mjs
   issues: read # required-checks.mjs: quien puso la etiqueta de la excepcion de emergencia
@@ -173,42 +174,16 @@ jobs:
             "$OUT/compatibility.json" "$OUT/config.schema.json"
           echo "Publicada [$GITHUB_REF_NAME]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME)" >> "$GITHUB_STEP_SUMMARY"
 
-      # Politica: tras cada release, `main` recibe lo publicado. Se fusiona el commit del TAG
-      # (no la punta de dev, que puede ir por delante). Si hay conflicto, no se fuerza nada:
-      # se abre una PR para resolverlo a mano.
-      - name: Merge release into main
+      # Politica (DD-1300): `main` esta protegida (PR + aprobacion, sin bypass) y este workflow
+      # NUNCA escribe en ella. Se publica desde el tag en dev, y despues se abre (o actualiza) una
+      # PR `release-to-main/<tag>` -> main con el commit del TAG (no la punta de dev, que puede ir
+      # por delante). Una persona la revisa y la fusiona con "Create a merge commit".
+      - name: Open release PR to main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --no-tags origin main
-          git checkout -f -B main origin/main
-          if git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then
-            echo "::notice::main ya contiene $GITHUB_REF_NAME."
-            exit 0
-          fi
-          if git merge --no-ff "$GITHUB_SHA" -m "merge: release $GITHUB_REF_NAME de dev a main"; then
-            git push origin main
-            echo "::notice::$GITHUB_REF_NAME fusionada en main."
-          else
-            git merge --abort
-            BRANCH="release-to-main/$GITHUB_REF_NAME"
-            git push -f origin "$GITHUB_SHA:refs/heads/$BRANCH"
-            # Abrir la PR exige "Allow GitHub Actions to create and approve pull requests" en
-            # Settings > Actions > General. Sin esa opcion, la rama queda subida y se avisa.
-            if gh pr create --base main --head "$BRANCH" \
-              --title "Release $GITHUB_REF_NAME: dev a main" \
-              --body "El merge automatico de $GITHUB_REF_NAME en main ha dado conflicto. Resuelvelo en esta PR."; then
-              echo "::warning::Conflicto al fusionar $GITHUB_REF_NAME en main: abierta una PR para resolverlo."
-            else
-              echo "::error::Conflicto al fusionar $GITHUB_REF_NAME en main. Abre a mano una PR de $BRANCH a main."
-              exit 1
-            fi
-          fi
+        run: bash scripts/release/main-pr.sh
 
-  # Aviso en Slack (#sdk-releases, MF-3266). Corre aunque falle el ultimo paso (merge en main),
+  # Aviso en Slack (#sdk-releases, MF-3266). Corre aunque falle el ultimo paso (PR a main),
   # pero slack-notify.yml solo avisa si la GitHub Release existe, y esa se crea despues de que
   # npm tenga la version: una release que falla antes de publicar no avisa.
   notify:
