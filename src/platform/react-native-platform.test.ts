@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createHermesRejectionHub, type RejectionTrackingOptions } from './react-native-platform';
+import {
+  createHermesRejectionHub,
+  enablePromiseRejectionTracking,
+  registerReactNativePlatform,
+  setSharedRejectionHub,
+  resetReactNativePlatform,
+  type RejectionTrackingOptions,
+} from './react-native-platform';
 
 function fakeHermes() {
   let options: RejectionTrackingOptions | undefined;
@@ -144,6 +151,92 @@ describe('createHermesRejectionHub', () => {
       rel.reject(0, new Error('x'));
       expect(error).not.toHaveBeenCalled();
       error.mockRestore();
+    });
+
+    describe('tracker del host registrado con setHostTracker / enablePromiseRejectionTracking', () => {
+      const wire = (h: ReturnType<typeof frozenHermes>) => {
+        const hub = createHermesRejectionHub(h.hermes, { dev: false })!;
+        registerReactNativePlatform({ os: 'ios', promiseRejections: hub });
+        setSharedRejectionHub(hub);
+        return hub;
+      };
+      const afterEachReset = () => { resetReactNativePlatform(); setSharedRejectionHub(null); };
+
+      it('registrado ANTES del SDK: el host y el SDK reciben la rejection, una vez cada uno', () => {
+        const h = frozenHermes();
+        const hub = wire(h);
+        const host = { allRejections: true, onUnhandled: vi.fn(), onHandled: vi.fn() };
+        expect(enablePromiseRejectionTracking(host)).toBe(true);
+        const ours = vi.fn();
+        hub.addUnhandledListener(ours);
+        const err = new Error('boom');
+        h.reject(7, err);
+        expect(ours).toHaveBeenCalledTimes(1);
+        expect(host.onUnhandled).toHaveBeenCalledTimes(1);
+        expect(host.onUnhandled).toHaveBeenCalledWith(7, err);
+        h.handled(7);
+        expect(host.onHandled).toHaveBeenCalledTimes(1);
+        afterEachReset();
+      });
+
+      it('registrado DESPUÉS del SDK: el tracker del SDK sigue activo y el host también recibe', () => {
+        const h = frozenHermes();
+        const hub = wire(h);
+        const ours = vi.fn();
+        hub.addUnhandledListener(ours);
+        const host = { allRejections: true, onUnhandled: vi.fn() };
+        enablePromiseRejectionTracking(host);
+        h.reject(1, new Error('late'));
+        expect(ours).toHaveBeenCalledTimes(1);
+        expect(host.onUnhandled).toHaveBeenCalledTimes(1);
+        afterEachReset();
+      });
+
+      it('una rejection manejada (solo onHandled) no se reporta como unhandled a nadie', () => {
+        const h = frozenHermes();
+        const hub = wire(h);
+        const ours = vi.fn();
+        hub.addUnhandledListener(ours);
+        const host = { allRejections: true, onUnhandled: vi.fn(), onHandled: vi.fn() };
+        enablePromiseRejectionTracking(host);
+        h.handled(3);
+        expect(ours).not.toHaveBeenCalled();
+        expect(host.onUnhandled).not.toHaveBeenCalled();
+        afterEachReset();
+      });
+
+      it('sin listeners del SDK pasa las opciones del host tal cual a Hermes', () => {
+        const h = frozenHermes();
+        wire(h);
+        const host = { allRejections: false, onUnhandled: vi.fn() };
+        enablePromiseRejectionTracking(host);
+        expect(h.native).toHaveBeenCalledWith(host);
+        afterEachReset();
+      });
+
+      it('respeta allRejections:false del host y quitar el tracker del host lo deja de avisar', () => {
+        const h = frozenHermes();
+        const hub = wire(h);
+        const ours = vi.fn();
+        hub.addUnhandledListener(ours);
+        const host = { onUnhandled: vi.fn() };
+        enablePromiseRejectionTracking(host);
+        h.reject(1, 'plain string');
+        h.reject(2, new TypeError('t'));
+        expect(ours).toHaveBeenCalledTimes(2);
+        expect(host.onUnhandled).toHaveBeenCalledTimes(1);
+        enablePromiseRejectionTracking(undefined);
+        h.reject(3, new TypeError('t'));
+        expect(host.onUnhandled).toHaveBeenCalledTimes(1);
+        expect(ours).toHaveBeenCalledTimes(3);
+        afterEachReset();
+      });
+
+      it('devuelve false y no lanza sin hub (web, JSC)', () => {
+        resetReactNativePlatform();
+        setSharedRejectionHub(null);
+        expect(enablePromiseRejectionTracking({ onUnhandled: () => {} })).toBe(false);
+      });
     });
 
     it('si Hermes falla al activar, no lanza y reintenta con el siguiente listener', () => {

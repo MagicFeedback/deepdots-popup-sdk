@@ -176,4 +176,6 @@ export type { ScrollEventLike } from './scroll';
 export type { NavigationRefLike } from '../core/deepdots-popups';
 export { setupReactNative, resolveMmkv, resolveDeviceInfo } from './setup';
 export type { MmkvInput, MmkvLike, DeviceInfoLike, ReactNativeSetupDeps } from './setup';
+export { enablePromiseRejectionTracking } from '../platform/react-native-platform';
+export type { RejectionTrackingOptions } from '../platform/react-native-platform';
 export { ReactNativePopupRenderer } from '../platform/react-native-renderer';

@@ -7,6 +7,8 @@ import type { AppStateLike } from '../react-native/setup';
 import {
   createHermesRejectionHub,
   getReactNativePlatform,
+  getSharedRejectionHub,
+  setSharedRejectionHub,
   registerReactNativePlatform,
   type HermesRejectionTrackerLike,
   type NativeBackgroundTaskModule,
@@ -34,10 +36,12 @@ export function registerReactNativeDefaults(rn: ReactNativeModules): void {
   if (hub === undefined) {
     try {
       hub = getReactNativePlatform()?.promiseRejections
+        ?? getSharedRejectionHub()
         ?? createHermesRejectionHub(
           (globalThis as { HermesInternal?: HermesRejectionTrackerLike }).HermesInternal,
           { dev: typeof __DEV__ !== 'undefined' && !!__DEV__ },
         );
+      if (hub) setSharedRejectionHub(hub);
     } catch {
       hub = null;
     }

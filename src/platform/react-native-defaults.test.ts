@@ -31,6 +31,25 @@ function trackerSpy() {
 describe('registerReactNativeDefaults: HermesInternal', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('@magicfeedback/popup-sdk:promise-rejection-hub')];
+  });
+
+  it('dos bundles (index.native y react-native) comparten UN hub: el tracker del host llega al hub del Provider', async () => {
+    const tracker = trackerSpy();
+    vi.stubGlobal('HermesInternal', Object.freeze({ enablePromiseRejectionTracker: tracker.fn }));
+    const a = await freshDefaults();
+    a.registerReactNativeDefaults(rn);
+    const b = await freshDefaults(); // segunda copia del módulo, como dist/react-native.js
+    b.registerReactNativeDefaults(rn);
+    expect(b.getReactNativePlatform()?.promiseRejections).toBe(a.getReactNativePlatform()?.promiseRejections);
+
+    const host = { allRejections: true, onUnhandled: vi.fn() };
+    expect(a.enablePromiseRejectionTracking(host)).toBe(true);
+    const ours = vi.fn();
+    b.getReactNativePlatform()!.promiseRejections!.addUnhandledListener(ours);
+    tracker.current()!.onUnhandled!(1, new Error('x'));
+    expect(ours).toHaveBeenCalledTimes(1);
+    expect(host.onUnhandled).toHaveBeenCalledTimes(1);
   });
 
   it('HermesInternal congelado (Hermes actual): no lanza, no toca Hermes al importar y hay hub directo', async () => {
