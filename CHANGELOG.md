@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.2] — 2026-12-16
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.
+
+### Fixed
+- **Unhandled promise rejections are captured again on React Native 0.89 (DD-1161).** Hermes now freezes `HermesInternal` and its global binding, so the SDK could not wrap `enablePromiseRejectionTracker` and silently skipped capture. It now calls the native tracker directly when `init()` runs with `autoTrack.errors` on. In development it restores React Native's red `Uncaught (in promise, id: N)` warning. A tracker the host installs after the SDK (Sentry, Crashlytics) replaces ours; set `autoTrack.errors: false` to leave the tracker alone.
+
 ## [1.27.1] — 2026-12-15
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.

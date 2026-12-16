@@ -33,7 +33,7 @@ describe('registerReactNativeDefaults: HermesInternal', () => {
     vi.unstubAllGlobals();
   });
 
-  it('HermesInternal congelado (Hermes actual): no lanza, no toca Hermes y no hay hub', async () => {
+  it('HermesInternal congelado (Hermes actual): no lanza, no toca Hermes al importar y hay hub directo', async () => {
     const tracker = trackerSpy();
     const hermes = Object.freeze({ enablePromiseRejectionTracker: tracker.fn });
     vi.stubGlobal('HermesInternal', hermes);
@@ -42,8 +42,12 @@ describe('registerReactNativeDefaults: HermesInternal', () => {
     expect(() => registerReactNativeDefaults(rn)).not.toThrow();
     expect(hermes.enablePromiseRejectionTracker).toBe(tracker.fn);
     expect(tracker.fn).not.toHaveBeenCalled();
-    expect(getReactNativePlatform()?.promiseRejections).toBeNull();
+    const hub = getReactNativePlatform()?.promiseRejections;
+    expect(hub).not.toBeNull();
     expect(getReactNativePlatform()?.os).toBe('ios');
+    // El tracker nativo solo se enciende al engancharse el primer listener (init con autoTrack.errors).
+    hub!.addUnhandledListener(() => {});
+    expect(tracker.fn).toHaveBeenCalledTimes(1);
   });
 
   it('propiedad de solo lectura pero configurable: se envuelve con defineProperty', async () => {

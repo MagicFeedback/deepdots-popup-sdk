@@ -91,16 +91,35 @@ export interface PromiseRejectionHub {
 /** Lo que `promise/rejection-tracking` reporta con `allRejections: false`. */
 const DEFAULT_REJECTION_WHITELIST = [ReferenceError, TypeError, RangeError];
 
+/** Texto de la rejection como lo arma el tracker de desarrollo de React Native. */
+function describeRejection(rejection: unknown): string {
+  if (rejection === undefined) return '';
+  try {
+    if (Object.prototype.toString.call(rejection) === '[object Error]') {
+      return Error.prototype.toString.call(rejection);
+    }
+    return typeof rejection === 'string' ? rejection : JSON.stringify(rejection);
+  } catch {
+    return String(rejection);
+  }
+}
+
 /**
  * Promesas rechazadas sin `catch` en React Native (contrato de detección automática, paso 2).
  *
  * Hermes solo admite UN tracker (`enablePromiseRejectionTracker` sustituye al anterior) y no deja
- * leer el que hay. Para no quitarle las rejections a Sentry/Crashlytics, la entrada de React
- * Native envuelve la función al importarse el paquete, que es antes de que el código de la app
- * llame a `Sentry.init()` (los imports se evalúan primero): lo que instale después cualquiera se
- * compone con lo nuestro en vez de sustituirlo. Antes del import solo lo pudo instalar React
- * Native, y solo en desarrollo (el aviso "Possible unhandled promise rejection"), que se mantiene
- * con `dev`. Mientras el SDK no se engancha, la función envuelta pasa todo tal cual a Hermes.
+ * leer el que hay. Hay dos modos:
+ *
+ * - Envuelto: si `HermesInternal.enablePromiseRejectionTracker` se puede sustituir, la entrada de
+ *   React Native lo envuelve al importarse el paquete (antes del `Sentry.init()` de la app), y lo
+ *   que instale después cualquiera se compone con lo nuestro en vez de sustituirlo.
+ * - Directo: Hermes reciente (React Native 0.89) congela `HermesInternal` y su binding global
+ *   (no escribible ni configurable): no hay forma de envolver ni de interponer un proxy. Se llama
+ *   a la función nativa tal cual cuando se engancha el primer listener (`init()` con
+ *   `autoTrack.errors`). El tracker de desarrollo que instaló React Native al arrancar se
+ *   sustituye (no se puede leer ni encadenar), así que en `dev` se repone con el mismo aviso rojo
+ *   `Uncaught (in promise, id: N)` y el aviso de "handled". Un tracker que el host instale DESPUÉS
+ *   (Sentry, Crashlytics) sustituye al nuestro: con `autoTrack.errors: false` el SDK no toca nada.
  *
  * Devuelve null sin Hermes o sin el tracker (JSC): el SDK sigue sin capturarlas, como antes.
  */
@@ -149,10 +168,20 @@ export function createHermesRejectionHub(
         if (hostOptions?.onUnhandled) {
           if (forwardsToHost(error)) hostOptions.onUnhandled(id, error);
         } else if (options.dev) {
-          console.warn(`Possible unhandled promise rejection (id: ${id}):`, error);
+          // Sustituto del tracker de desarrollo de React Native, que ya no está.
+          const message = describeRejection(error);
+          console.error(`Uncaught (in promise, id: ${id})${message ? `: "${message}"` : ''}`);
         }
       },
-      onHandled: (id, error) => hostOptions?.onHandled?.(id, error),
+      onHandled: (id, error) => {
+        if (hostOptions?.onHandled) hostOptions.onHandled(id, error);
+        else if (options.dev) {
+          console.warn(
+            `Promise rejection handled (id: ${id})\n`
+            + `This means you can ignore any previous messages of the form "Uncaught (in promise, id: ${id})"`,
+          );
+        }
+      },
     });
   };
 
@@ -162,10 +191,9 @@ export function createHermesRejectionHub(
     else original(next);
   };
 
-  // Hermes reciente (RN 0.88 / Expo 58) deja la propiedad de solo lectura. Sin poder envolverla
-  // no se compone con el tracker del host, y activar el nuestro le quitaría las rejections a
-  // Sentry/Crashlytics: mejor no capturarlas.
-  if (!replaceTracker(hermes, wrapper)) return null;
+  // Sin poder envolver la función (Hermes la deja congelada) no hay composición posible: se
+  // llama a la nativa directamente al engancharse el primer listener (modo directo).
+  replaceTracker(hermes, wrapper);
 
   return {
     addUnhandledListener(listener) {

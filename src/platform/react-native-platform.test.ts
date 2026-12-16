@@ -51,14 +51,18 @@ describe('createHermesRejectionHub', () => {
     expect(host).toHaveBeenCalledTimes(1);
   });
 
-  it('en desarrollo, sin tracker del host, mantiene el aviso de React Native', () => {
+  it('en desarrollo, sin tracker del host, repone el aviso rojo y el de "handled" de React Native', () => {
     const hermes = fakeHermes();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const hub = createHermesRejectionHub(hermes, { dev: true })!;
     hub.addUnhandledListener(() => {});
     hermes.reject(3, new Error('dev'));
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain('Possible unhandled promise rejection');
+    hermes.handled(3);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toBe('Uncaught (in promise, id: 3): "Error: dev"');
+    expect(String(warn.mock.calls[0][0])).toContain('Promise rejection handled (id: 3)');
+    error.mockRestore();
     warn.mockRestore();
   });
 
@@ -91,11 +95,70 @@ describe('createHermesRejectionHub', () => {
     expect(hermes.enablePromiseRejectionTracker).toBeDefined();
   });
 
-  it('objeto congelado: devuelve null sin lanzar y deja el tracker de Hermes intacto', () => {
-    const original = vi.fn();
-    const hermes = Object.freeze({ enablePromiseRejectionTracker: original });
-    expect(createHermesRejectionHub(hermes, { dev: false })).toBeNull();
-    expect(hermes.enablePromiseRejectionTracker).toBe(original);
-    expect(original).not.toHaveBeenCalled();
+  describe('Hermes congelado (React Native 0.89): no se puede envolver el tracker', () => {
+    // Como `HermesInternal` en RN 0.89: el objeto y la propiedad son de solo lectura.
+    function frozenHermes() {
+      let options: RejectionTrackingOptions | undefined;
+      const native = vi.fn((o?: RejectionTrackingOptions) => { options = o; });
+      const hermes = Object.freeze({ enablePromiseRejectionTracker: native });
+      return {
+        hermes,
+        native,
+        reject: (id: number, error: unknown) => options?.onUnhandled?.(id, error),
+        handled: (id: number) => options?.onHandled?.(id, undefined),
+      };
+    }
+
+    it('crea el hub y enciende el tracker nativo al engancharse el primer listener', () => {
+      const h = frozenHermes();
+      const hub = createHermesRejectionHub(h.hermes, { dev: false })!;
+      expect(hub).not.toBeNull();
+      expect(h.native).not.toHaveBeenCalled();
+      const ours = vi.fn();
+      hub.addUnhandledListener(ours);
+      expect(h.native).toHaveBeenCalledTimes(1);
+      expect(h.native.mock.calls[0][0]).toMatchObject({ allRejections: true });
+      h.reject(1, new Error('boom'));
+      expect(ours).toHaveBeenCalledTimes(1);
+    });
+
+    it('una rejection que el host maneja con catch no llega a Hermes como unhandled', () => {
+      const h = frozenHermes();
+      const hub = createHermesRejectionHub(h.hermes, { dev: false })!;
+      const ours = vi.fn();
+      hub.addUnhandledListener(ours);
+      // Hermes solo llama a onUnhandled para promesas sin handler: aquí no se llama.
+      h.handled(2);
+      expect(ours).not.toHaveBeenCalled();
+    });
+
+    it('en desarrollo repone el aviso rojo de React Native; en release no avisa', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const dev = frozenHermes();
+      createHermesRejectionHub(dev.hermes, { dev: true })!.addUnhandledListener(() => {});
+      dev.reject(0, new Error('x'));
+      expect(error).toHaveBeenCalledWith('Uncaught (in promise, id: 0): "Error: x"');
+      error.mockClear();
+      const rel = frozenHermes();
+      createHermesRejectionHub(rel.hermes, { dev: false })!.addUnhandledListener(() => {});
+      rel.reject(0, new Error('x'));
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it('si Hermes falla al activar, no lanza y reintenta con el siguiente listener', () => {
+      let fail = true;
+      const native = vi.fn(() => { if (fail) throw new Error('hermes'); });
+      const hub = createHermesRejectionHub(Object.freeze({ enablePromiseRejectionTracker: native }), { dev: false })!;
+      expect(() => hub.addUnhandledListener(() => {})).not.toThrow();
+      fail = false;
+      hub.addUnhandledListener(() => {});
+      expect(native).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('sin la función de Hermes o sin Hermes, devuelve null sin lanzar', () => {
+    expect(createHermesRejectionHub(undefined, { dev: false })).toBeNull();
+    expect(createHermesRejectionHub({}, { dev: false })).toBeNull();
   });
 });
