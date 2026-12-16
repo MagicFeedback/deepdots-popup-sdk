@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.3] — 2026-12-16
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.
+
+### Added
+- **`enablePromiseRejectionTracking(options)` for React Native hosts that need their own promise rejection tracker (DD-1161).** Hermes accepts one tracker, cannot be asked for the current one and, since React Native 0.89, cannot be wrapped, so a tracker the app installs by itself (before or after `init()`) and the SDK's tracker replace each other. Registering the app's tracker through this function (same options as `HermesInternal.enablePromiseRejectionTracker`) makes the SDK call it from its own, so both get every rejection, once each, and a handled rejection reaches neither. Verified on React Native 0.89.1 (Hermes, iOS simulator). Also exported from `@magicfeedback/popup-sdk/react-native`. Trackers installed any other way are still not chained: this cannot be made automatic (a `Promise.prototype.then` observer does not see rejections of promises nobody calls `then` on, and replacing the global `Promise` is not safe).
+
+### Fixed
+- The two React Native bundles (`index.native` and `/react-native`) now share a single rejection hub through `globalThis`, so the tracker registered from one reaches the SDK instance created from the other. The README no longer claims that a tracker installed later is chained.
+
 ## [1.27.2] — 2026-12-16
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.

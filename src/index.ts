@@ -65,5 +65,6 @@ export type { ReactNativeSetupDeps, MmkvLike, DeviceInfoLike, AppStateLike } fro
 export { scrollPercentFromEvent } from './react-native/scroll';
 export type { ScrollEventLike } from './react-native/scroll';
 export type { NavigationRefLike } from './core/deepdots-popups';
-export { createHermesRejectionHub } from './platform/react-native-platform';
+// `enablePromiseRejectionTracking`: el tracker de promesas rechazadas del host convive con el del SDK.
+export { createHermesRejectionHub, enablePromiseRejectionTracking } from './platform/react-native-platform';
 export type { PromiseRejectionHub, RejectionTrackingOptions, HermesRejectionTrackerLike } from './platform/react-native-platform';

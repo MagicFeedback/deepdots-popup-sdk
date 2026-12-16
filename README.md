@@ -195,8 +195,9 @@ Config fields:
     window scroll listener (web).
   - `clicks` (web): the element click listener of `click` triggers.
   - `errors`: uncaught errors — `window` `error` / `unhandledrejection` on web; `ErrorUtils` and,
-    under Hermes, promise rejections without `catch` in React Native. Handlers installed by
-    Sentry, Crashlytics or the app keep receiving everything.
+    under Hermes, promise rejections without `catch` in React Native. `ErrorUtils` handlers
+    installed by Sentry, Crashlytics or the app keep receiving everything; for promise
+    rejections on Hermes see the note under "Errors" below.
 - `screenName?: (route) => string | null` — React Native: renames the screens the navigation
   helper detects (`route` is `{ name, params }`). Return the name to use, for example the path
   configured for the popup on the platform (`route => route.name === 'Cart' ? '/cart' : null`);
@@ -266,10 +267,29 @@ function Article() {
 - **Clicks.** Call `dd.triggerClick(id)` in the `onPress` of the element; it shows the popups
   whose `click` trigger has that id. On web it also works, and turns off the DOM click listener.
 - **Errors.** With Hermes (the default engine), promise rejections without `catch` are captured
-  like web's `unhandledrejection`. The SDK wraps Hermes' rejection tracker when the package is
-  imported, so a tracker installed later (Sentry, Crashlytics) is chained, not replaced, and in
-  development React Native's "Possible unhandled promise rejection" warning stays. With JSC
-  they are not captured, as before.
+  like web's `unhandledrejection`. Hermes accepts only ONE rejection tracker, cannot tell what
+  the previous one was, and since React Native 0.89 freezes `HermesInternal`, so the SDK cannot
+  wrap it. The SDK installs its own tracker in `init()` (only with `autoTrack.errors` on) and,
+  in development, restores React Native's red "Uncaught (in promise)" warning. This means a
+  tracker installed behind the SDK's back, before or after `init()` (for example by Sentry's or
+  Crashlytics' own setup), is not chained: one replaces the other. If your app needs its own
+  tracker, register it through the SDK and both receive every rejection:
+
+  ```ts
+  import { enablePromiseRejectionTracking } from '@magicfeedback/popup-sdk';
+
+  enablePromiseRejectionTracking({
+    allRejections: true,
+    onUnhandled: (id, error) => myReporter.captureException(error),
+    onHandled: (id) => {},
+  });
+  ```
+
+  It takes the same options as `HermesInternal.enablePromiseRejectionTracker`, works before or
+  after `init()`, and returns `false` where there is nothing to register (web, JSC). A reporter
+  that installs its tracker by itself and does not let you pass it through must be told not to
+  (most have an option for it), or the SDK must be started with `autoTrack: { errors: false }`
+  so the SDK leaves the tracker alone. With JSC they are not captured, as before.
 
 These run without `autoLaunch()`, as `setPath` / `onScroll` / `triggerClick` do in the native
 SDK. With the main entry (`import { DeepdotsPopups } from '@magicfeedback/popup-sdk'`) the
