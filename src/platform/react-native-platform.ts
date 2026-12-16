@@ -86,6 +86,53 @@ export interface HermesRejectionTrackerLike {
 export interface PromiseRejectionHub {
   /** Avisa de cada promesa rechazada sin `catch`. Devuelve la función que lo quita. */
   addUnhandledListener(listener: (error: unknown) => void): () => void;
+  /**
+   * Registra el tracker del host (mismas opciones que `HermesInternal.enablePromiseRejectionTracker`).
+   * El SDK lo guarda y lo llama desde el suyo, así los dos reciben cada rejection aunque Hermes
+   * solo admita un tracker. Sin opciones, quita el del host.
+   */
+  setHostTracker(options?: RejectionTrackingOptions): void;
+}
+
+/**
+ * Para el host (React Native + Hermes): úsalo EN VEZ de `HermesInternal.enablePromiseRejectionTracker`
+ * (o pásalo a Sentry/Crashlytics si te dejan elegir cómo se engancha) para que su tracker y el del
+ * SDK convivan. Hermes solo admite un tracker y no deja leer el que hay, así que un tracker
+ * instalado por otra vía se sustituye o sustituye al del SDK; esta función es la única forma de
+ * componerlos. Devuelve false si no hay hub (web, JSC, sin Hermes): ahí no hace nada.
+ */
+export function enablePromiseRejectionTracking(options?: RejectionTrackingOptions): boolean {
+  try {
+    const hub = getSharedRejectionHub();
+    if (!hub) return false;
+    hub.setHostTracker(options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `dist/index.native.js` y `dist/react-native.js` son bundles distintos, cada uno con su estado de
+ * módulo. Hermes solo tiene UN tracker, así que el hub tiene que ser uno solo en todo el proceso:
+ * se comparte por `globalThis` (clave `Symbol.for`, que también cruza copias del paquete).
+ */
+const SHARED_HUB_KEY = Symbol.for('@magicfeedback/popup-sdk:promise-rejection-hub');
+
+export function getSharedRejectionHub(): PromiseRejectionHub | null | undefined {
+  try {
+    return (globalThis as unknown as Record<symbol, PromiseRejectionHub | null | undefined>)[SHARED_HUB_KEY];
+  } catch {
+    return undefined;
+  }
+}
+
+export function setSharedRejectionHub(hub: PromiseRejectionHub | null): void {
+  try {
+    (globalThis as unknown as Record<symbol, PromiseRejectionHub | null>)[SHARED_HUB_KEY] = hub;
+  } catch {
+    /* sin globalThis escribible no hay hub compartido: cada bundle usa el suyo */
+  }
 }
 
 /** Lo que `promise/rejection-tracking` reporta con `allRejections: false`. */
@@ -118,8 +165,11 @@ function describeRejection(rejection: unknown): string {
  *   a la función nativa tal cual cuando se engancha el primer listener (`init()` con
  *   `autoTrack.errors`). El tracker de desarrollo que instaló React Native al arrancar se
  *   sustituye (no se puede leer ni encadenar), así que en `dev` se repone con el mismo aviso rojo
- *   `Uncaught (in promise, id: N)` y el aviso de "handled". Un tracker que el host instale DESPUÉS
- *   (Sentry, Crashlytics) sustituye al nuestro: con `autoTrack.errors: false` el SDK no toca nada.
+ *   `Uncaught (in promise, id: N)` y el aviso de "handled". Un tracker que el host instale por su
+ *   cuenta (Sentry, Crashlytics), antes o después, no se compone: antes lo sustituimos, después
+ *   nos sustituye. Para componerlos el host usa `enablePromiseRejectionTracking(options)` (el
+ *   hub guarda las opciones y las llama desde el nuestro); con `autoTrack.errors: false` el SDK
+ *   no toca nada.
  *
  * Devuelve null sin Hermes o sin el tracker (JSC): el SDK sigue sin capturarlas, como antes.
  */
@@ -196,6 +246,9 @@ export function createHermesRejectionHub(
   replaceTracker(hermes, wrapper);
 
   return {
+    setHostTracker(next) {
+      wrapper(next);
+    },
     addUnhandledListener(listener) {
       listeners.add(listener);
       if (!active) {
