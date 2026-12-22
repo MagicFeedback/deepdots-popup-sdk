@@ -83,7 +83,7 @@ test.describe('Tracking Fase 1 (E2E)', () => {
 
   test('NO envía sessionId en el body y cachea el sessionId de la respuesta del backend', async ({ page }) => {
     // mock del GET de definiciones de popups (los popups vienen SOLO de la API)
-    await page.route('**/sdk/*/popups*', async (route) => {
+    await page.route('**/sdk/*/popups**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
