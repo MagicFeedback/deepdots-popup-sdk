@@ -19,7 +19,7 @@ const POPUP = {
 };
 
 test('no se muestra en la ruta excluida y sí en el resto', async ({ page }) => {
-  await page.route('**/sdk/*/popups*', async (route) => {
+  await page.route('**/sdk/*/popups**', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([POPUP]) });
   });
   await page.route('**/sdk/popups', async (route) => {

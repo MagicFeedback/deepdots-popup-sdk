@@ -46,7 +46,7 @@ test.describe('Automated browser on a dev/test host (DD-574)', () => {
     await page.goto(`${FIXTURE}?bot=1&apiKey=pk-e2e&userId=user-e2e`);
     await page.waitForFunction(() => (window as any).__sdkReady === true);
     expect(await page.evaluate(() => navigator.webdriver)).toBe(true);
-    await expect.poll(() => apiCalls.some((c) => c === 'GET /sdk/pk-e2e/popups')).toBe(true);
+    await expect.poll(() => apiCalls.some((c) => c === 'POST /sdk/pk-e2e/popups/query')).toBe(true);
   });
 
   test('allowAutomatedBrowsers: the popups request goes out as today', async ({ page }) => {
@@ -57,6 +57,6 @@ test.describe('Automated browser on a dev/test host (DD-574)', () => {
     });
     await page.goto(`${FIXTURE}?apiKey=pk-e2e&userId=user-e2e`);
     await page.waitForFunction(() => (window as any).__sdkReady === true);
-    await expect.poll(() => apiCalls.some((c) => c === 'GET /sdk/pk-e2e/popups')).toBe(true);
+    await expect.poll(() => apiCalls.some((c) => c === 'POST /sdk/pk-e2e/popups/query')).toBe(true);
   });
 });
