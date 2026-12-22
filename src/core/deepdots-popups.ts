@@ -2128,13 +2128,22 @@ export class DeepdotsPopups {
         // DD-1060: el id anónimo del SDK va marcado para que el API no cree un contacto CRM por
         // visitante sin identificar (Lemu: uno por móvil que abría la app). API anterior lo ignora.
         const anonymous = !!userId && !!this.tracking && this.tracking.isAnonymous() && userId === this.tracking.getUserId();
-        const params: string[] = [];
-        if (filter) params.push(`filter=${encodeURIComponent(JSON.stringify(filter))}`);
-        if (anonymous) params.push('anonymous=true');
-        const query = params.length ? `?${params.join('&')}` : '';
-        const endpoint = `${baseUrl}/sdk/${encodeURIComponent(apiKey)}/popups${query}`;
+        const popupsUrl = `${baseUrl}/sdk/${encodeURIComponent(apiKey)}/popups`;
         try {
-            const response = await fetch(endpoint);
+            // DD-1551: el userId (a menudo un email) va en el body del POST, no en la URL: las
+            // URLs quedan 30 días en los logs de peticiones del API. Un API anterior no tiene el
+            // POST (404/405): entonces el GET de siempre, con el filtro en la query.
+            let response = await fetch(`${popupsUrl}/query`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...(userId ? { userId: String(userId) } : {}), ...(anonymous ? { anonymous: true } : {}) }),
+            });
+            if (response.status === 404 || response.status === 405) {
+                const params: string[] = [];
+                if (filter) params.push(`filter=${encodeURIComponent(JSON.stringify(filter))}`);
+                if (anonymous) params.push('anonymous=true');
+                response = await fetch(`${popupsUrl}${params.length ? `?${params.join('&')}` : ''}`);
+            }
             if (!response.ok) {
                 this.log('Failed to fetch popups', response.status, response.statusText);
                 return null;

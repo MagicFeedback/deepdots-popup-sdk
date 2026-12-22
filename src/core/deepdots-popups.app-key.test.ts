@@ -36,7 +36,7 @@ describe('DeepdotsPopups — single app key', () => {
         sdk.flushAnalytics();
         await flushPopupsLoad();
 
-        expect(calls.some((c) => c.method === 'GET' && c.url.includes('/sdk/app-key-1/popups'))).toBe(true);
+        expect(calls.some((c) => c.url.includes('/sdk/app-key-1/popups'))).toBe(true);
         const contact = calls.find((c) => c.url.endsWith('/sdk/popups/contact'));
         expect(contact?.body).toMatchObject({ publicKey: 'app-key-1', userId: 'u-1' });
         const feedback = calls.find((c) => c.url.endsWith('/sdk/feedback'));
@@ -51,7 +51,7 @@ describe('DeepdotsPopups — single app key', () => {
         sdk.flushAnalytics();
         await flushPopupsLoad();
 
-        expect(calls.some((c) => c.method === 'GET' && c.url.includes('/sdk/pk-old/popups'))).toBe(true);
+        expect(calls.some((c) => c.url.includes('/sdk/pk-old/popups'))).toBe(true);
         expect(calls.find((c) => c.url.endsWith('/sdk/popups/contact'))?.body).toMatchObject({ publicKey: 'pk-old' });
         expect(calls.find((c) => c.url.endsWith('/sdk/feedback'))?.body).toMatchObject({ publicKey: 'prod-old', integration: 'int-old' });
     });

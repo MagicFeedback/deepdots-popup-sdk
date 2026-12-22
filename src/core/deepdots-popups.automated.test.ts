@@ -110,7 +110,7 @@ describe('DeepdotsPopups.init() en un navegador automatizado', () => {
     it.each(Object.entries(BROWSERS))('%s: GET de popups y POST de contact como siempre', async (_n, ua) => {
         setNavigator(ua, false);
         await initLikeBdDk();
-        expect(calls.some((c) => c.method === 'GET' && c.url.includes('/sdk/pk/popups'))).toBe(true);
+        expect(calls.some((c) => c.url.includes('/sdk/pk/popups'))).toBe(true);
         expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sdk/popups/contact'))).toBe(true);
     });
 
@@ -133,7 +133,7 @@ describe('DeepdotsPopups.init() en un navegador automatizado', () => {
         setHost(host);
         setNavigator(BROWSERS['Chrome desktop'], true);
         await initLikeBdDk();
-        expect(calls.some((c) => c.method === 'GET' && c.url.includes('/sdk/pk/popups'))).toBe(true);
+        expect(calls.some((c) => c.url.includes('/sdk/pk/popups'))).toBe(true);
     });
 
     it('HeadlessChrome en *.holte.test: llama a la API como siempre', async () => {

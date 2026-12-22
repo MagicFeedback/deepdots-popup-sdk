@@ -66,7 +66,7 @@ describe('DeepdotsPopups — Collect analytics switch (DD-828)', () => {
 
         expect(feedbackPosts(calls)).toHaveLength(0);
         expect(sdk.previewAnalytics().events).toHaveLength(0);
-        expect(calls.some((c) => c.method === 'GET' && c.url.includes('/sdk/app-key-1/popups'))).toBe(true);
+        expect(calls.some((c) => c.url.includes('/sdk/app-key-1/popups'))).toBe(true);
         expect(calls.some((c) => c.url.endsWith('/sdk/popups/contact'))).toBe(true);
     });
 

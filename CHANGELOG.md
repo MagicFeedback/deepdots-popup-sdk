@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Popup definitions are fetched with `POST /sdk/{publicKey}/popups/query`** (DD-1551): the `userId` (often an email) goes in the request body instead of the `GET /sdk/{publicKey}/popups?filter=` URL, because request URLs stay 30 days in the API's request logs. Against an API without the new route (404/405) the SDK falls back to the old GET, so the release order does not matter. The KMP SDK still uses the GET.
+
 ## [1.27.3] — 2026-12-16
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.47, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.

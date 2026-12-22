@@ -16,7 +16,8 @@ describe('DeepdotsPopups — contact POST before popups GET (DD-561)', () => {
 
   function kindOf(url: string, method: string): Call['kind'] {
     if (url.includes('/sdk/popups/contact') && method === 'POST') return 'contact';
-    if (/\/sdk\/[^/]+\/popups/.test(url) && method === 'GET') return 'popups';
+    // DD-1551: las definiciones van por POST /sdk/{key}/popups/query.
+    if (/\/sdk\/[^/]+\/popups\/query$/.test(url) && method === 'POST') return 'popups';
     return 'other';
   }
 

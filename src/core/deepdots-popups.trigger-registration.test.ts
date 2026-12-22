@@ -115,7 +115,7 @@ describe('DeepdotsPopups · trigger registration', () => {
     popups.autoLaunch();
 
     const popupGets = api.mock.calls.filter(
-      ([url, opts]) => opts?.method !== 'POST' && String(url).includes('/popups'),
+      ([url]) => String(url).endsWith('/popups/query'),
     );
     expect(popupGets).toHaveLength(2);
     expect(registrations()).toEqual(first);

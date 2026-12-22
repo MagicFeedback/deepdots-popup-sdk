@@ -20,11 +20,17 @@ function ok(body: unknown): Response {
   return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body } as unknown as Response;
 }
 
-/** Cada GET queda en vuelo hasta que el test lo resuelve; los POST responden ya. */
+/** Cada petición de definiciones (POST /popups/query) queda en vuelo hasta que el test lo resuelve; los POST responden ya. */
 function mockGatedApi() {
   const gets: { url: string; resolve: (defs: PopupDefinition[]) => void }[] = [];
   const posts: Record<string, unknown>[] = [];
   const fetchMock = vi.fn(async (url: unknown, opts?: { method?: string; body?: string }) => {
+    if (opts?.method === 'POST' && String(url).endsWith('/popups/query')) {
+      // DD-1551: definiciones por POST, el userId va en el body.
+      return new Promise<Response>((resolve) => {
+        gets.push({ url: `${String(url)} ${opts.body ?? ''}`, resolve: (defs) => resolve(ok(defs)) });
+      });
+    }
     if (opts?.method === 'POST') {
       try { posts.push(JSON.parse(opts.body ?? '{}')); } catch { /* analytics u otros */ }
       return ok({ sessionId: 'srv-test' });

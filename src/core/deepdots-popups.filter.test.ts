@@ -14,6 +14,11 @@ function mockApi() {
   const urls: string[] = [];
   const fetchMock = vi.fn(async (url: unknown, opts?: { method?: string; body?: string }) => {
     const href = String(url);
+    if (opts?.method === 'POST' && href.endsWith('/popups/query')) {
+      // DD-1551: la petición de definiciones, con el userId en el body.
+      urls.push(`QUERY ${opts.body ?? '{}'}`);
+      return { ok: true, status: 200, text: async () => '[]', json: async () => [] } as unknown as Response;
+    }
     if (opts?.method === 'POST') {
       if (href.includes('/sdk/popups')) urls.push(`POST ${href} ${opts.body ?? ''}`);
       return { ok: true, status: 200, json: async () => ({ sessionId: 's' }), text: async () => '{"sessionId":"s"}' } as unknown as Response;
@@ -25,14 +30,14 @@ function mockApi() {
   return urls;
 }
 
-/** Saca el userId del `?filter={"where":{"userId":...}}` del GET de popups. */
-function filterUserId(url: string): string | null {
-  const raw = new URL(url.replace(/^GET /, '')).searchParams.get('filter');
-  if (!raw) return null;
-  return JSON.parse(raw)?.where?.userId ?? null;
+/** El body de la petición de definiciones (`POST /sdk/{key}/popups/query`, DD-1551). */
+function queryBody(urls: string[]): { userId?: string; anonymous?: boolean } {
+  const q = urls.find((u) => u.startsWith('QUERY'));
+  expect(q).toBeDefined();
+  return JSON.parse((q as string).replace(/^QUERY /, ''));
 }
 
-describe('GET /sdk/{key}/popups · userId del filtro', () => {
+describe('POST /sdk/{key}/popups/query · userId (DD-1551)', () => {
   beforeEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -43,10 +48,8 @@ describe('GET /sdk/{key}/popups · userId del filtro', () => {
     popups.init({ apiKey: 'k', storage: new InMemoryStorage() });
     await flushPopupsLoad();
 
-    const get = urls.find((u) => u.startsWith('GET'));
-    expect(get).toBeDefined();
     // Antes se mandaba SIN filtro: el backend devolvia todo y no podia aplicar el cooldown.
-    expect(filterUserId(get as string)).toBe(popups.getUserId());
+    expect(queryBody(urls).userId).toBe(popups.getUserId());
     expect(popups.getUserId()).toBeTruthy();
   });
 
@@ -63,7 +66,7 @@ describe('GET /sdk/{key}/popups · userId del filtro', () => {
       .emitEvent('popup_shown', 'survey-x', { popupId: 'popup-x' });
     await flushPopupsLoad();
 
-    const askedAs = filterUserId(urls.find((u) => u.startsWith('GET')) as string);
+    const askedAs = queryBody(urls).userId;
     const post = urls.find((u) => u.startsWith('POST'));
     expect(post).toBeDefined();
     const reportedAs = JSON.parse((post as string).replace(/^POST \S+ /, '')).userId;
@@ -78,7 +81,7 @@ describe('GET /sdk/{key}/popups · userId del filtro', () => {
     popups.init({ apiKey: 'k', userId: 'host-user-42', storage: new InMemoryStorage() });
     await flushPopupsLoad();
 
-    expect(filterUserId(urls.find((u) => u.startsWith('GET')) as string)).toBe('host-user-42');
+    expect(queryBody(urls).userId).toBe('host-user-42');
   });
 
   it('DD-1060: el id anónimo del SDK va con anonymous=true', async () => {
@@ -88,8 +91,7 @@ describe('GET /sdk/{key}/popups · userId del filtro', () => {
     popups.init({ apiKey: 'k', storage: new InMemoryStorage() });
     await flushPopupsLoad();
 
-    const get = new URL((urls.find((u) => u.startsWith('GET')) as string).replace(/^GET /, ''));
-    expect(get.searchParams.get('anonymous')).toBe('true');
+    expect(queryBody(urls).anonymous).toBe(true);
   });
 
   it('DD-1060: con userId del host no se marca como anónimo', async () => {
@@ -99,7 +101,35 @@ describe('GET /sdk/{key}/popups · userId del filtro', () => {
     popups.init({ apiKey: 'k', userId: 'host-user-42', storage: new InMemoryStorage() });
     await flushPopupsLoad();
 
-    const get = new URL((urls.find((u) => u.startsWith('GET')) as string).replace(/^GET /, ''));
-    expect(get.searchParams.has('anonymous')).toBe(false);
+    expect(queryBody(urls)).not.toHaveProperty('anonymous');
+  });
+});
+
+describe('DD-1551: API anterior sin POST /popups/query', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('con 404 vuelve al GET de siempre, con el userId en el filtro', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, opts?: { method?: string }) => {
+      const href = String(url);
+      if (opts?.method === 'POST' && href.endsWith('/popups/query')) {
+        calls.push('QUERY');
+        return { ok: false, status: 404, statusText: 'Not Found', text: async () => '' } as unknown as Response;
+      }
+      if (opts?.method === 'POST') return { ok: true, status: 200, json: async () => ({ sessionId: 's' }), text: async () => '{"sessionId":"s"}' } as unknown as Response;
+      if (href.includes('/popups')) calls.push(`GET ${href}`);
+      return { ok: true, status: 200, text: async () => '[]', json: async () => [] } as unknown as Response;
+    }));
+    const popups = new DeepdotsPopups();
+    popups.setRenderer(new NoopPopupRenderer());
+    popups.init({ apiKey: 'k', userId: 'host-user-42', storage: new InMemoryStorage() });
+    await flushPopupsLoad();
+    await flushPopupsLoad();
+
+    expect(calls[0]).toBe('QUERY');
+    const get = calls.find((c) => c.startsWith('GET'));
+    expect(get).toBeDefined();
+    const filter = JSON.parse(new URL((get as string).replace(/^GET /, '')).searchParams.get('filter') as string);
+    expect(filter.where.userId).toBe('host-user-42');
   });
 });
